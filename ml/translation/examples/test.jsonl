@@ -1,0 +1,9 @@
+{"source_language":"English","target_language":"Urdu","text":"Bring your passport to the appointment.","translation":"ملاقات کے وقت اپنا پاسپورٹ ساتھ لائیں۔"}
+{"source_language":"Urdu","target_language":"English","text":"ہم نے کرایہ کل ادا کیا تھا۔","translation":"We paid the rent yesterday."}
+{"source_language":"Roman Urdu","target_language":"English","text":"Agar barish hui to match multawi ho jayega.","translation":"If it rains, the match will be postponed."}
+{"source_language":"English","target_language":"Roman Urdu","text":"You can leave the keys with the guard.","translation":"Tum chaabiyan guard ke paas chhor sakte ho."}
+{"task":"grammar","message":"Fix this sentence: He didn't went to school today.","response":"He didn't go to school today."}
+{"task":"rewrite","message":"Make this sound more professional: Can you get back to me before Friday?","response":"Could you please respond before Friday?"}
+{"task":"translation","message":"Aaj mausam bohat acha hai. Isko English mein likho.","response":"The weather is very nice today."}
+{"task":"clarify","message":"Translate 'The shop is closed.'","response":"Which language should I translate it into?"}
+{"task":"rewrite","message":"Make it shorter.","history":[{"user":"Write a note saying I'll be late because the bus stopped.","assistant":"I’ll be a little late because my bus has been delayed."}],"response":"My bus is delayed, so I’ll be late."}

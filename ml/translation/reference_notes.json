@@ -1,0 +1,14 @@
+[
+  {
+    "title": "Google for Developers · What is Machine Learning?",
+    "url": "https://developers.google.com/machine-learning/intro-to-ml/what-is-ml",
+    "aliases": "machine learning ml beginner introduction artificial intelligence example",
+    "text": "Machine learning trains a model on examples so it can make predictions or generate useful outputs on inputs it has not seen. A spam filter can learn from past emails labeled spam or not spam, then estimate whether a new email belongs in the spam folder. Common approaches include supervised learning with labeled examples, unsupervised learning with unlabeled examples, and reinforcement learning with feedback in the form of rewards."
+  },
+  {
+    "title": "Google for Developers · Supervised Learning",
+    "url": "https://developers.google.com/machine-learning/intro-to-ml/supervised",
+    "aliases": "supervised learning classification regression labels training validation test",
+    "text": "Supervised learning learns a mapping from input features to known labels or target values. Classification predicts a category, such as spam or legitimate mail. Regression predicts a number, such as the sale price of a home. Evaluation on examples held out from training measures how well predictions generalize to unseen data."
+  }
+]

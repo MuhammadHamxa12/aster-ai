@@ -1,0 +1,51 @@
+import json
+
+from django.http import JsonResponse
+from django.shortcuts import render
+from django.views.decorators.http import require_GET, require_POST
+
+from ml.translation.freshness import current_answer
+from ml.translation.prompt import MAX_TEXT_LENGTH, TranslationRequest, WritingRequest
+from ml.translation.runtime import ModelError, default_runtime
+from .workspace import owner_key
+
+
+@require_GET
+def workspace(request):
+    owner_key(request)
+    runtime = default_runtime()
+    return render(
+        request,
+        "translation/workspace.html",
+        {
+            "model_label": runtime.label,
+            "max_length": MAX_TEXT_LENGTH,
+            "local_model": runtime.is_local,
+        },
+    )
+
+
+@require_POST
+def translate(request):
+    if request.content_type != "application/json":
+        return JsonResponse({"error": "Send the request as JSON."}, status=415)
+    try:
+        payload = json.loads(request.body)
+        chat_request = isinstance(payload, dict) and "message" in payload
+        job = WritingRequest.from_mapping(payload) if chat_request else TranslationRequest.from_mapping(payload)
+    except (json.JSONDecodeError, UnicodeError):
+        return JsonResponse({"error": "Invalid JSON."}, status=400)
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+
+    runtime = default_runtime()
+    if chat_request and (verified := current_answer(job)):
+        return JsonResponse({
+            "answer": verified.text, "model": runtime.label,
+            "sources": [{"title": title, "url": url} for title, url, _ in verified.references],
+        })
+    try:
+        result = runtime.translate(job)
+    except ModelError as exc:
+        return JsonResponse({"error": str(exc)}, status=exc.status)
+    return JsonResponse({"answer" if chat_request else "translation": result, "model": runtime.label})

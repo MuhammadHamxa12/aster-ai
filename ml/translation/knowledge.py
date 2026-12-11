@@ -1,0 +1,198 @@
+"""Retrieve public reference passages for general questions."""
+
+import json
+import logging
+import math
+import os
+import re
+from collections import Counter, defaultdict
+from dataclasses import dataclass, replace
+from functools import lru_cache
+from pathlib import Path
+from urllib.parse import quote
+
+from .freshness import HISTORY, needs_freshness
+
+ARTIFACTS = Path(__file__).parent / "artifacts"
+RANKER = ARTIFACTS / "knowledge" / "ranker.json"
+CORPUS = ARTIFACTS / "squad-dev-v1.1.json"
+NOTES = Path(__file__).with_name("reference_notes.json")
+logger = logging.getLogger(__name__)
+WORD = re.compile(r"\bv?\d+(?:\.\d+){1,3}\b|[^\W_]+", re.I)
+QUESTION = re.compile(
+    r"\?|\b(?:what|why|how|when|who|where|which|explain|define|describe|"
+    r"kia|kya|kyun|kaise|kesy|samjhao|batao|बताओ|بتائیں|کیا)\b", re.IGNORECASE,
+)
+STOP = set(
+    "a an the to of on in for or is are was were be being been by as and at with from "
+    "it this that these those what how who where why when which do does did can could "
+    "please me i we you they his her our their explain define describe examples "
+    "kia kya ha hai hain he ka ke ki kaise kesy samjhao batao konsa knsa chal rha raha".split(),
+)
+
+VERSION_QUERY = re.compile(r"\bv?\d+(?:\.\d+){1,3}\b", re.I)
+
+
+@dataclass(frozen=True)
+class Passage:
+    title: str
+    text: str
+    url: str
+    aliases: str = ""
+
+
+def terms(text):
+    return [
+        token.removeprefix("v") if VERSION_QUERY.fullmatch(token) else token
+        for token in WORD.findall(text.casefold())
+        if len(token) > 1 and token not in STOP
+    ]
+
+
+def pairs(words):
+    return set(zip(words, words[1:]))
+
+
+def squad_articles(path):
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    return payload["data"]
+
+
+def squad_examples(articles):
+    passages, questions = [], []
+    for article in articles:
+        title = article["title"]
+        url = "https://en.wikipedia.org/wiki/" + quote(title.replace(" ", "_"), safe="()_")
+        for paragraph in article["paragraphs"]:
+            position = len(passages)
+            passages.append(Passage(title.replace("_", " "), paragraph["context"], paragraph.get("source_url", url)))
+            questions.extend((qa["question"], position) for qa in paragraph["qas"] if qa.get("answers"))
+    return passages, questions
+
+
+def release_articles(path):
+    groups = defaultdict(list)
+    for row in json.loads(path.read_text(encoding="utf-8"))["records"]:
+        name, version = row["package"], row["version"]
+        date = row["published_at"][:10]
+        value = f"{name} version {version} was published on {date}."
+        groups[name].append({
+            "context": value,
+            "source_url": row["url"],
+            "qas": [
+                {"question": question, "answers": [{"text": date}]}
+                for question in (
+                    f"When was {name} version {version} released?",
+                    f"Publication date of {name} release v{version}",
+                    f"{name} {version} kis date ko release hua?",
+                )
+            ],
+        })
+    return [{"title": title, "paragraphs": paragraphs} for title, paragraphs in sorted(groups.items())]
+
+
+class PassageIndex:
+    def __init__(self, passages):
+        self.passages = passages
+        self.postings = defaultdict(list)
+        self.documents = []
+        for position, passage in enumerate(passages):
+            words = terms(passage.text)
+            title = set(terms(passage.title + " " + passage.aliases))
+            counts = Counter(words)
+            sentences = [set(terms(sentence)) for sentence in re.split(r"[.!?]\s+", passage.text)]
+            self.documents.append((counts, title, pairs(words), sentences))
+            for word in counts.keys() | title:
+                self.postings[word].append(position)
+        size = len(passages)
+        self.idf = {word: math.log(1 + (size + 1) / (len(ids) + 1)) for word, ids in self.postings.items()}
+
+    def candidates(self, query, limit=12, include=None):
+        words = terms(query)
+        if not words:
+            return []
+        unique = set(words)
+        scores = defaultdict(float)
+        for word in sorted(unique):
+            weight = self.idf.get(word, 1)
+            for position in self.postings.get(word, ()):
+                counts, title, _, _ = self.documents[position]
+                scores[position] += weight * (1 + 0.2 * math.log1p(counts[word]) + 0.4 * (word in title))
+        top = sorted(scores, key=lambda position: (-scores[position], position))[:limit]
+        if include is not None and include not in top:
+            top.append(include)
+        weights = {word: self.idf.get(word, 1) for word in unique}
+        total = sum(weights.values())
+        query_pairs = pairs(words)
+
+        def share(matches):
+            return sum(weights[word] for word in matches) / total
+
+        found = []
+        for position in top:
+            counts, title, bigrams, sentences = self.documents[position]
+            matches = unique.intersection(counts.keys() | title)
+            features = (
+                share(matches),
+                share(unique & title),
+                len(query_pairs & bigrams) / max(1, len(query_pairs)),
+                max((share(unique & sentence) for sentence in sentences), default=0),
+                sum(math.log1p(counts[word]) for word in matches) / (1 + len(unique)),
+                share(matches) / math.sqrt(max(1, len(counts) / 90)),
+            )
+            found.append((position, features, len(matches)))
+        return found
+
+
+@lru_cache(maxsize=1)
+def load_knowledge():
+    corpus = Path(os.environ.get("TARJUMA_KNOWLEDGE_CORPUS", CORPUS))
+    model = Path(os.environ.get("TARJUMA_KNOWLEDGE_RANKER", RANKER))
+    passages = [Passage(**row) for row in json.loads(NOTES.read_text(encoding="utf-8"))]
+    if corpus.is_file():
+        try:
+            passages.extend(squad_examples(squad_articles(corpus))[0])
+        except (OSError, ValueError, KeyError, TypeError):
+            logger.warning("Could not load the optional Tarjuma reference corpus.")
+    if HISTORY.is_file():
+        try:
+            passages.extend(squad_examples(release_articles(HISTORY))[0])
+        except (OSError, ValueError, KeyError, TypeError):
+            logger.warning("Could not load the optional Tarjuma release history.")
+    weights = None
+    if model.is_file():
+        try:
+            values = json.loads(model.read_text(encoding="utf-8"))["weights"]
+            if len(values) == 6 and all(isinstance(value, (int, float)) and math.isfinite(value) for value in values):
+                weights = values
+        except (OSError, ValueError, KeyError, TypeError):
+            logger.warning("Could not load the optional Tarjuma passage ranker.")
+    return PassageIndex(passages), weights
+
+
+def ground_question(job):
+    if job.explicit_translation() or needs_freshness(job.text) or not QUESTION.search(job.text) or len(job.text) > 600:
+        return job
+    index, weights = load_knowledge()
+    requested = {version.lower().removeprefix("v") for version in VERSION_QUERY.findall(job.text)}
+    query_size = len(set(terms(job.text)))
+    candidates = index.candidates(job.text)
+    if weights:
+        candidates.sort(key=lambda row: sum(weight * value for weight, value in zip(weights, row[1])), reverse=True)
+    for position, features, count in candidates:
+        if count >= 2 and count >= query_size * 0.65 and features[0] >= 0.68 and (features[2] > 0 or features[3] >= 0.55):
+            passage = index.passages[position]
+            if requested:
+                found = {version.lower().removeprefix("v") for version in VERSION_QUERY.findall(passage.text)}
+                if not requested.issubset(found):
+                    continue
+            if "/releases/tag/" in passage.url and not requested:
+                continue
+            text = passage.text
+            if len(text) > 1400:
+                words = set(terms(job.text))
+                sentences = re.split(r"(?<=[.!?])\s+", text)
+                best = max(range(len(sentences)), key=lambda position: len(words.intersection(terms(sentences[position]))))
+                text = " ".join(sentences[max(0, best - 1):best + 3])
+            return replace(job, references=((passage.title, passage.url, text[:1400]),))
+    return job

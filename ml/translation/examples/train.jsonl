@@ -1,0 +1,17 @@
+{"source_language":"English","target_language":"Urdu","text":"Your package will arrive on Thursday.","translation":"آپ کا پارسل جمعرات کو پہنچے گا۔"}
+{"source_language":"English","target_language":"Urdu","text":"Please save a copy of the receipt.","translation":"براہِ کرم رسید کی ایک کاپی محفوظ کر لیں۔"}
+{"source_language":"Urdu","target_language":"English","text":"مجھے اس رپورٹ کے لیے ایک اور دن چاہیے۔","translation":"I need one more day for this report."}
+{"source_language":"Urdu","target_language":"English","text":"ٹرین سات بجے روانہ ہوگی۔","translation":"The train will leave at seven o'clock."}
+{"source_language":"Roman Urdu","target_language":"English","text":"Mujhe bata dena jab tum ghar pohanch jao.","translation":"Let me know when you get home."}
+{"source_language":"Roman Urdu","target_language":"English","text":"Is kaam mein kitna waqt lagega?","translation":"How long will this work take?"}
+{"source_language":"English","target_language":"Roman Urdu","text":"We can talk about it after lunch.","translation":"Hum dopahar ke khane ke baad is par baat kar sakte hain."}
+{"source_language":"English","target_language":"Roman Urdu","text":"I forgot my umbrella at the office.","translation":"Main apni chhatri daftar mein bhool gaya."}
+{"task":"grammar","message":"Fix my English: Yesterday I go to the store and buy some bread.","response":"Yesterday I went to the store and bought some bread."}
+{"task":"grammar","message":"isko proper English mein likho: she don't have the keys","response":"She doesn't have the keys."}
+{"task":"grammar","message":"Correct the grammar: My brother have two bicycles.","response":"My brother has two bicycles."}
+{"task":"rewrite","message":"Make this more polite: Give me a copy of the minutes.","response":"Could you please send me a copy of the minutes?"}
+{"task":"rewrite","message":"Make this easier to read: Access to the park will be temporarily unavailable.","response":"The park will be closed temporarily."}
+{"task":"rewrite","message":"Write this as a professional email sentence: can't attend the call today, free Wednesday","response":"I’m unable to attend today’s call, but I’m available on Wednesday."}
+{"task":"translation","message":"Ye English mein batao: Apni kitaab saath le aana.","response":"Bring your book with you."}
+{"task":"clarify","message":"Please translate 'We are all set.'","response":"What language would you like it translated into?"}
+{"task":"rewrite","message":"Make it more formal.","history":[{"user":"Help me write a reply about the event.","assistant":"Thanks for inviting me. I won't be able to make it."}],"response":"Thank you for the invitation. Unfortunately, I will be unable to attend."}

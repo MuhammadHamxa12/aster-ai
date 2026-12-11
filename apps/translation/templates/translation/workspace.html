@@ -1,0 +1,121 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080a09">
+  <title>Danish AI · Workspace</title>
+  <link rel="stylesheet" href="{% static 'css/translation.css' %}">
+  <script defer src="{% static 'js/translation.js' %}"></script>
+</head>
+<body data-chat-url="{% url 'translation:chats' %}" data-project-url="{% url 'translation:projects' %}">
+  <div class="shell" id="shell">
+    <aside class="sidebar" id="sidebar" aria-label="Workspace navigation">
+      <div class="brand"><span class="brand-icon" aria-hidden="true">D</span><strong>Danish AI</strong>
+        <button type="button" class="icon-button search-trigger" id="search-open" aria-label="Search chats" title="Search chats (Ctrl+K)"><span class="search-icon" aria-hidden="true"></span></button>
+        <button type="button" class="icon-button sidebar-toggle" aria-label="Hide sidebar" title="Hide sidebar"><span class="panel-icon" aria-hidden="true"></span></button>
+      </div>
+      <nav class="workspace-actions" aria-label="Chat actions">
+        <button type="button" id="reset" class="new-chat"><span aria-hidden="true">＋</span> New chat</button>
+        <button type="button" id="archive-open"><span aria-hidden="true">▤</span> Archived chats</button>
+      </nav>
+      <div class="sidebar-lists">
+        <section class="side-section" id="pinned-section" aria-labelledby="pinned-heading" hidden>
+          <div class="section-heading"><h2 id="pinned-heading">Pinned</h2></div>
+          <ul id="pinned-list" class="side-list"></ul>
+          <button type="button" class="subtle-button" id="pinned-more" hidden>Show more</button>
+        </section>
+        <section class="side-section" aria-labelledby="recent-heading">
+          <div class="section-heading"><h2 id="recent-heading">Recent chats</h2></div>
+          <ul id="recent-list" class="side-list"></ul>
+          <p id="recent-empty" class="side-empty" hidden>Your chats will appear here.</p>
+          <button type="button" class="subtle-button" id="recent-more" hidden>Show more</button>
+        </section>
+        <section class="side-section" aria-labelledby="projects-heading">
+          <div class="section-heading"><h2 id="projects-heading">Projects</h2>
+            <button type="button" class="icon-button" id="project-new" aria-label="New project" title="New project">＋</button>
+          </div>
+          <ul id="project-list" class="side-list"></ul>
+        </section>
+      </div>
+      <div class="sidebar-footer">
+        <div class="engine-symbol" aria-hidden="true">✦</div>
+        <div><strong>Danish AI model</strong><small title="{{ model_label }}">{{ model_label }}</small></div>
+      </div>
+    </aside>
+    <button type="button" class="scrim sidebar-toggle" aria-label="Close sidebar" tabindex="-1"></button>
+
+    <main class="workspace" id="workspace" data-view="home">
+      <header class="topbar">
+        <div class="topbar-leading">
+          <button type="button" class="icon-button sidebar-toggle open-sidebar" aria-label="Show sidebar" title="Show sidebar"><span class="panel-icon" aria-hidden="true"></span></button>
+          <div class="breadcrumb"><strong id="view-title" hidden></strong></div>
+        </div>
+        <nav class="workspace-switch" aria-label="Workspace view">
+          <button type="button" id="chat-view" aria-pressed="true">Chat</button>
+          <button type="button" id="projects-view" aria-pressed="false">Projects</button>
+        </nav>
+        <div class="topbar-actions">
+          <span class="engine-status archive-status" id="archive-status" hidden>Archived</span>
+          <span class="engine-status">{% if local_model %}<i></i> Local model{% else %}Connected model{% endif %}</span>
+          <button type="button" class="icon-button" id="view-actions" aria-label="Manage current chat or project" title="More actions" hidden>⋯</button>
+        </div>
+      </header>
+      <div class="viewport" id="viewport">
+        <div class="conversation">
+          <section id="welcome" class="welcome">
+            <h1>How can I help today?</h1>
+          </section>
+          <section id="project-overview" class="collection project-overview" aria-labelledby="project-overview-title" hidden>
+            <div class="overview-heading"><h1 id="project-overview-title">Projects</h1><button type="button" id="overview-create" class="dialog-button">＋ New project</button></div>
+            <ul id="overview-project-list" class="overview-list"></ul>
+            <p id="overview-empty" class="empty" hidden>Create a project to keep related chats together.</p>
+          </section>
+          <section id="collection" class="collection" hidden>
+            <h1 id="collection-title"></h1>
+            <ul id="collection-list" class="collection-list"></ul>
+            <p class="empty" id="collection-empty" hidden></p>
+            <button type="button" class="subtle-button" id="collection-more" hidden>Show more chats</button>
+          </section>
+          <button type="button" class="subtle-button" id="older-messages" hidden>Load older messages</button>
+          <ol id="thread" class="thread" aria-label="Chat messages" aria-live="polite" hidden></ol>
+        </div>
+        <div class="composer-area" id="composer-area">
+          <button type="button" class="icon-button jump-latest" id="jump-latest" aria-label="Jump to latest message" title="Jump to latest message" hidden>↓</button>
+          <form id="chat" class="composer" action="{% url 'translation:translate' %}">
+            {% csrf_token %}
+            <label class="visually-hidden" for="message">Message</label>
+            <textarea id="message" name="message" maxlength="{{ max_length }}" placeholder="Write a message…" dir="auto" rows="2" required></textarea>
+            <div class="composer-actions">
+              <button type="button" id="composer-project" class="project-picker" title="Choose a project"><span class="folder-icon" aria-hidden="true"></span> <span id="composer-project-label">Choose project</span></button>
+              <button id="submit" type="submit" aria-label="Send message" title="Send message">↑</button>
+              <button id="stop-reply" type="button" aria-label="Stop reply" title="Stop reply" hidden>■</button>
+            </div>
+          </form>
+          <div class="prompt-shortcuts" id="prompt-shortcuts" aria-label="Start a prompt">
+            <button type="button" data-prompt="Explain this in simple terms: ">Explain a topic</button>
+            <button type="button" data-prompt="Help me write a message about ">Draft a message</button>
+            <button type="button" data-prompt="Help me make a step-by-step plan for ">Make a plan</button>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <dialog id="search-dialog" aria-labelledby="search-title">
+    <div class="dialog-heading"><h2 id="search-title">Search chats</h2><form method="dialog"><button class="icon-button" aria-label="Close search">×</button></form></div>
+    <label class="visually-hidden" for="search-input">Search by title or message</label>
+    <input id="search-input" type="search" placeholder="Find a title or message…" maxlength="120" autocomplete="off">
+    <ul class="collection-list" id="search-list"></ul>
+    <p id="search-empty" class="empty" hidden></p>
+    <button type="button" class="subtle-button" id="search-more" hidden>Show more results</button>
+  </dialog>
+  <dialog id="action-dialog" aria-labelledby="action-title">
+    <div class="dialog-heading"><h2 id="action-title"></h2><form method="dialog"><button class="icon-button" aria-label="Close dialog">×</button></form></div>
+    <div id="action-content"></div>
+  </dialog>
+  <div id="notice" class="notice" role="status" hidden></div>
+  <noscript><p class="notice">Enable JavaScript to use the workspace.</p></noscript>
+</body>
+</html>

@@ -1,0 +1,8 @@
+{"source_language":"English","target_language":"Urdu","text":"The library closes at six on Fridays.","translation":"جمعے کے دن کتب خانہ چھ بجے بند ہو جاتا ہے۔"}
+{"source_language":"Urdu","target_language":"English","text":"کیا آپ کھڑکی بند کر سکتے ہیں؟","translation":"Could you close the window?"}
+{"source_language":"Roman Urdu","target_language":"English","text":"Aaj bazaar mein bohat rush hai.","translation":"The market is very crowded today."}
+{"source_language":"English","target_language":"Roman Urdu","text":"Can you help me find this address?","translation":"Kya tum yeh pata dhoondne mein meri madad kar sakte ho?"}
+{"task":"grammar","message":"Please fix: The books is on the table.","response":"The books are on the table."}
+{"task":"rewrite","message":"Make this request more polite: Turn the music down.","response":"Could you please turn the music down?"}
+{"task":"translation","message":"isko English mein convert karo: Abhi main bus stop par hoon.","response":"I’m at the bus stop right now."}
+{"task":"clarify","message":"Could you translate 'See you soon' for me?","response":"Which language would you like me to translate it into?"}
