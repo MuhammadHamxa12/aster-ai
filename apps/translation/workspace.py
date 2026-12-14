@@ -13,10 +13,13 @@ from django.utils.dateparse import parse_datetime
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from ml.translation.knowledge import definition_answer, ground_question, lesson_answer, roadmap_answer
-from ml.translation.freshness import current_answer
+from ml.translation.freshness import CurrentAnswer, current_answer
+from ml.translation.knowledge import (
+    DETAIL_FOLLOWUP, definition_answer, ground_question, language_is_roman, lesson_answer, roadmap_answer,
+)
+from ml.translation.live_sources import live_answer
 from ml.translation.prompt import MAX_HISTORY_LENGTH, MAX_HISTORY_TURNS, WritingRequest
-from ml.translation.runtime import ModelError, ScratchRuntime, checked_output, default_runtime
+from ml.translation.runtime import ModelError, ScratchNoAnswer, ScratchRuntime, checked_output, default_runtime
 
 from .models import Conversation, Project, Turn
 
@@ -24,14 +27,28 @@ PAGE_SIZE = 30
 
 
 def verified_answer(job, runtime):
-    if isinstance(runtime, ScratchRuntime) and (lesson := lesson_answer(job)):
-        return lesson
-    if isinstance(runtime, ScratchRuntime) and (roadmap := roadmap_answer(job)):
-        return roadmap
-    answer = current_answer(job)
-    if answer is None and isinstance(runtime, ScratchRuntime):
-        return definition_answer(job)
-    return answer
+    if not isinstance(runtime, ScratchRuntime):
+        return current_answer(job)
+    if answer := lesson_answer(job) or roadmap_answer(job) or definition_answer(job):
+        return answer
+    current = current_answer(job)
+    if current and current.references:
+        return current
+    return live_answer(job) or current
+
+
+def generate_chat_answer(job, runtime):
+    try:
+        return CurrentAnswer(runtime.translate(job), job.references)
+    except ScratchNoAnswer:
+        roman = language_is_roman(job.text)
+        if DETAIL_FOLLOWUP.fullmatch(job.text.strip()):
+            text = ("Kis topic ya point ki detail chahiye? Uska naam ya heading bhej do." if roman
+                    else "Which topic or point should I expand? Send its name or heading.")
+        else:
+            text = ("Is sawal par mujhe reliable jawab nahi mila. Topic ya specific detail bata do taake main dobara dekh sakun."
+                    if roman else "I couldn't find a reliable answer. Could you name the topic or the specific detail you need?")
+        return CurrentAnswer(text)
 
 
 def owner_key(request):
@@ -218,10 +235,11 @@ def chat_request(chat, turn):
     history = []
     remaining = MAX_HISTORY_LENGTH
     for item in previous:
-        remaining -= len(item.message) + len(item.answer)
-        if remaining < 0:
+        if len(item.message) >= remaining:
             break
-        history.append((item.message, item.answer))
+        answer = item.answer[:remaining - len(item.message)]
+        history.append((item.message, answer))
+        remaining -= len(item.message) + len(answer)
     return WritingRequest(turn.message, tuple(reversed(history)))
 
 
@@ -351,7 +369,8 @@ def reply(request, chat_id):
                 turn = store_reply(turn, verified.text, references=verified.references)
             else:
                 job = ground_question(job)
-                turn = store_reply(turn, runtime.translate(job), references=job.references)
+                generated = generate_chat_answer(job, runtime)
+                turn = store_reply(turn, generated.text, references=generated.references)
         except ModelError as exc:
             turn = store_reply(turn, "", str(exc))
         if turn is None:

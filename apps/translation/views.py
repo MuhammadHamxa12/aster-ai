@@ -6,7 +6,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from ml.translation.prompt import MAX_TEXT_LENGTH, TranslationRequest, WritingRequest
 from ml.translation.runtime import ModelError, default_runtime
-from .workspace import owner_key, verified_answer
+from .workspace import generate_chat_answer, owner_key, verified_answer
 
 
 @require_GET
@@ -44,7 +44,7 @@ def translate(request):
             "sources": [{"title": title, "url": url} for title, url, _ in verified.references],
         })
     try:
-        result = runtime.translate(job)
+        result = generate_chat_answer(job, runtime).text if chat_request else runtime.translate(job)
     except ModelError as exc:
         return JsonResponse({"error": str(exc)}, status=exc.status)
     return JsonResponse({"answer" if chat_request else "translation": result, "model": runtime.label})

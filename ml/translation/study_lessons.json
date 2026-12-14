@@ -1,60 +1,137 @@
 {
   "title": "Deep learning foundations",
   "sources": [
-    ["Python · Tutorial", "https://docs.python.org/3/tutorial/"],
-    ["NumPy · Quickstart", "https://numpy.org/doc/stable/user/quickstart.html"],
-    ["Git · Recording changes", "https://git-scm.com/book/en/v2/Git-Basics-Recording-Changes-to-the-Repository"],
-    ["Google · Linear regression", "https://developers.google.com/machine-learning/crash-course/linear-regression"],
-    ["Google · Logistic regression", "https://developers.google.com/machine-learning/crash-course/logistic-regression"]
+    [
+      "Python · Tutorial",
+      "https://docs.python.org/3/tutorial/"
+    ],
+    [
+      "NumPy · Quickstart",
+      "https://numpy.org/doc/stable/user/quickstart.html"
+    ],
+    [
+      "Git · Recording changes",
+      "https://git-scm.com/book/en/v2/Git-Basics-Recording-Changes-to-the-Repository"
+    ],
+    [
+      "Google · Linear regression",
+      "https://developers.google.com/machine-learning/crash-course/linear-regression"
+    ],
+    [
+      "Google · Logistic regression",
+      "https://developers.google.com/machine-learning/crash-course/logistic-regression"
+    ]
   ],
   "topics": [
     {
       "title": "Python",
-      "terms": ["python"],
+      "terms": [
+        "python"
+      ],
       "english": "Use lists and functions to transform small datasets. For example, `sum([2, 4, 6]) / 3` gives `4`. Practice with loops, clean inputs, and functions you can test independently.",
-      "roman_urdu": "Lists aur functions se data process karo. Misal: `sum([2, 4, 6]) / 3` ka result `4` hai. Loops, input cleaning aur chhote testable functions practice karo."
+      "roman_urdu": "Lists aur functions se data process karo. Misal: `sum([2, 4, 6]) / 3` ka result `4` hai. Loops, input cleaning aur chhote testable functions practice karo.",
+      "details": {
+        "english": "For a reusable function, accept the values as an argument and reject an empty list before dividing by its length. Test [2, 4, 6], [10], and an empty list. A test for the ordinary case is `assert mean([2, 4, 6]) == 4`.",
+        "roman_urdu": "Reusable function mein values argument ke taur par lo aur divide karne se pehle empty list check karo. [2, 4, 6], [10] aur empty list test karo. Normal case ka test `assert mean([2, 4, 6]) == 4` hai."
+      }
     },
     {
       "title": "NumPy",
-      "terms": ["numpy"],
+      "terms": [
+        "numpy"
+      ],
       "english": "`X = np.array([[1, 2], [3, 4]])` has shape `(2, 2)`. `X.mean(axis=0)` computes the column means `[2, 3]`. Rows can represent examples and columns can represent features.",
-      "roman_urdu": "`X = np.array([[1, 2], [3, 4]])` ki shape `(2, 2)` hai. `X.mean(axis=0)` column means `[2, 3]` deta hai. Rows examples aur columns features represent kar sakte hain."
+      "roman_urdu": "`X = np.array([[1, 2], [3, 4]])` ki shape `(2, 2)` hai. `X.mean(axis=0)` column means `[2, 3]` deta hai. Rows examples aur columns features represent kar sakte hain.",
+      "details": {
+        "english": "Here `axis=0` reduces the row axis, so the first column gives (1 + 3)/2 = 2 and the second gives (2 + 4)/2 = 3. Try `X.mean(axis=1)` and compare the row means [1.5, 3.5].",
+        "roman_urdu": "Yahan `axis=0` row axis reduce karta hai. Pehle column ka mean (1 + 3)/2 = 2 aur doosre ka (2 + 4)/2 = 3 hai. `X.mean(axis=1)` try karo. Is se rows ke means [1.5, 3.5] milte hain."
+      }
     },
     {
       "title": "Git",
-      "terms": ["git"],
+      "terms": [
+        "git"
+      ],
       "english": "Use `git status` to inspect changes, `git add train.py` to stage a file, and `git commit -m \"Add training loop\"` to record a snapshot. Train from a known commit so you can reproduce the run.",
-      "roman_urdu": "`git status` se changes dekho, `git add train.py` se file stage karo, aur `git commit -m \"Add training loop\"` se snapshot save karo. Run reproduce karne ke liye training ka commit note karo."
+      "roman_urdu": "`git status` se changes dekho, `git add train.py` se file stage karo, aur `git commit -m \"Add training loop\"` se snapshot save karo. Run reproduce karne ke liye training ka commit note karo.",
+      "details": {
+        "english": "Edit one file and run `git diff` to inspect it. After staging, `git diff --staged` previews the next commit. Record the commit and training parameters together so you can identify both code and settings.",
+        "roman_urdu": "Ek file edit karo aur `git diff` se change dekho. Stage karne ke baad `git diff --staged` agle commit ka preview deta hai. Model run ke saath commit aur training parameters dono record karo."
+      }
     },
     {
       "title": "Vectors and matrices",
-      "terms": ["vector", "vectors", "matrix", "matrices", "linear algebra"],
+      "terms": [
+        "vector",
+        "vectors",
+        "matrix",
+        "matrices",
+        "linear algebra"
+      ],
       "english": "A vector holds a list of values, and a matrix arranges values in rows and columns. A dot product is `x · w = Σ xᵢwᵢ`. For `x = [2, 3]` and `w = [4, 5]`, it gives `2 × 4 + 3 × 5 = 23`.",
-      "roman_urdu": "Vector values ki list hai. Matrix unhein rows aur columns mein arrange karti hai. Dot product ka formula `x · w = Σ xᵢwᵢ` hai. Agar `x = [2, 3]` aur `w = [4, 5]`, to jawab `2 × 4 + 3 × 5 = 23` hai."
+      "roman_urdu": "Vector values ki list hai. Matrix unhein rows aur columns mein arrange karti hai. Dot product ka formula `x · w = Σ xᵢwᵢ` hai. Agar `x = [2, 3]` aur `w = [4, 5]`, to jawab `2 × 4 + 3 × 5 = 23` hai.",
+      "details": {
+        "english": "If X has shape (3, 2), it holds three examples of two features each. Multiplying it by a weight vector of shape (2,) gives three scores. With rows [2, 3], [1, 0], [0, 1] and weights [4, 5], the scores are [23, 4, 5].",
+        "roman_urdu": "Agar X ki shape (3, 2) hai to teen examples hain aur har example ke do features. Weights [4, 5] aur rows [2, 3], [1, 0], [0, 1] hon to X @ w se scores [23, 4, 5] milte hain. Har row ka weights ke saath dot product hota hai."
+      }
     },
     {
       "title": "Gradients",
-      "terms": ["gradient", "gradients", "gradient descent"],
+      "terms": [
+        "gradient",
+        "gradients",
+        "gradient descent"
+      ],
       "english": "Gradient descent updates a weight using `w_new = w − η∇L(w)`. With `L(w) = w²`, `w = 3`, and learning rate `η = 0.1`, the gradient is `6` and the new weight is `2.4`.",
-      "roman_urdu": "Gradient batata hai ke weight badalne par loss kis direction mein badalta hai. Update `w_new = w − η∇L(w)` hai. `L(w) = w²`, `w = 3` aur `η = 0.1` par gradient `6` aur naya weight `2.4` hai."
+      "roman_urdu": "Gradient batata hai ke weight badalne par loss kis direction mein badalta hai. Update `w_new = w − η∇L(w)` hai. `L(w) = w²`, `w = 3` aur `η = 0.1` par gradient `6` aur naya weight `2.4` hai.",
+      "details": {
+        "english": "A positive gradient means increasing this weight increases the loss locally, so the update subtracts it. From 2.4, the next gradient is 4.8 and the same learning rate gives 1.92. The loss goes from 9 to 5.76 to 3.6864.",
+        "roman_urdu": "Positive derivative ka matlab hai ke weight thora barhane se loss barhta hai, is liye update subtract karta hai. Weight 2.4 par agla gradient 4.8 hoga aur naya weight 1.92. Loss 9 se 5.76, phir 3.6864 hota hai."
+      }
     },
     {
       "title": "Probability and statistics",
-      "terms": ["probability", "statistics", "variance", "mean"],
+      "terms": [
+        "probability",
+        "statistics",
+        "variance",
+        "mean"
+      ],
       "english": "For equally likely outcomes, `P(A) = favorable outcomes / total outcomes`. An even result on a fair die has probability `3/6 = 0.5`. For values `[2, 4, 6]`, the mean `Σxᵢ/n` is `4` and the population variance `Σ(xᵢ − μ)²/n` is `8/3`.",
-      "roman_urdu": "Fair die par even number ki probability `3/6 = 0.5` hai, kyun ke 6 mein se 3 outcomes even hain. `[2, 4, 6]` ka mean `Σxᵢ/n = 4` aur population variance `Σ(xᵢ − μ)²/n = 8/3` hai."
+      "roman_urdu": "Fair die par even number ki probability `3/6 = 0.5` hai, kyun ke 6 mein se 3 outcomes even hain. `[2, 4, 6]` ka mean `Σxᵢ/n = 4` aur population variance `Σ(xᵢ − μ)²/n = 8/3` hai.",
+      "details": {
+        "english": "For [2, 4, 6], subtract the mean 4 to get deviations [-2, 0, 2]. Their squares sum to 8. Divide by 3 for population variance or by n ? 1 = 2 for sample variance, which is 4. Standard deviation is the square root of variance.",
+        "roman_urdu": "[2, 4, 6] se mean 4 minus karo to deviations [-2, 0, 2] hain. Squares ka sum 8 hai. Population variance ke liye 3 se divide karo. Sample variance mein n ? 1 = 2 se divide karo, to result 4 hai. Standard deviation variance ka square root hota hai."
+      }
     },
     {
       "title": "Linear regression",
-      "terms": ["linear regression", "linear aur logistic regression", "linear and logistic regression"],
+      "terms": [
+        "linear regression",
+        "linear aur logistic regression",
+        "linear and logistic regression"
+      ],
       "english": "Predict a number with `ŷ = w·x + b`. A common loss is `MSE = Σ(yᵢ − ŷᵢ)²/n`. With `w = 2`, `x = 4`, `b = 1`, and actual value `8`, the prediction is `9` and the squared error is `1`.",
-      "roman_urdu": "Numeric value predict karne ka formula `ŷ = w·x + b` hai. Common loss `MSE = Σ(yᵢ − ŷᵢ)²/n` hai. `w = 2`, `x = 4`, `b = 1` aur actual value `8` ho to prediction `9` aur squared error `1` hai."
+      "roman_urdu": "Numeric value predict karne ka formula `ŷ = w·x + b` hai. Common loss `MSE = Σ(yᵢ − ŷᵢ)²/n` hai. `w = 2`, `x = 4`, `b = 1` aur actual value `8` ho to prediction `9` aur squared error `1` hai.",
+      "details": {
+        "english": "For one training example, the gradient of squared error with respect to w is 2x(? ? y). Here it is 2 ? 4 ? (9 ? 8) = 8, so a small gradient step decreases w. Repeat over multiple examples and evaluate on held-out data.",
+        "roman_urdu": "Ek example par weight w ka squared-error gradient 2x(? ? y) hai. Yahan 2 ? 4 ? (9 ? 8) = 8 hai, is liye chhota gradient step w ko kam karega. Multiple examples par train karo aur alag data par test karo."
+      }
     },
     {
       "title": "Logistic regression",
-      "terms": ["logistic regression", "linear aur logistic regression", "linear and logistic regression", "sigmoid"],
+      "terms": [
+        "logistic regression",
+        "linear aur logistic regression",
+        "linear and logistic regression",
+        "sigmoid"
+      ],
       "english": "For binary classification, convert score `z = w·x + b` to `p = 1/(1 + exp(−z))`. If `z = 0`, then `p = 0.5`. Binary log loss for one example is `−[y ln(p) + (1 − y) ln(1 − p)]`.",
-      "roman_urdu": "Binary classification mein score `z = w·x + b` ko probability `p = 1/(1 + exp(−z))` mein convert karo. `z = 0` par `p = 0.5` hai. Ek example ka binary log loss `−[y ln(p) + (1 − y) ln(1 − p)]` hai."
+      "roman_urdu": "Binary classification mein score `z = w·x + b` ko probability `p = 1/(1 + exp(−z))` mein convert karo. `z = 0` par `p = 0.5` hai. Ek example ka binary log loss `−[y ln(p) + (1 − y) ln(1 − p)]` hai.",
+      "details": {
+        "english": "With actual class y = 1 and p = 0.5, log loss is ?ln(0.5), about 0.693. At p = 0.9 the same case costs about 0.105. For predictions, choose a threshold based on how costly false positives and false negatives are.",
+        "roman_urdu": "Actual class y = 1 aur p = 0.5 par loss ?ln(0.5), taqreeban 0.693 hai. Isi example par p = 0.9 ho to loss taqreeban 0.105 hai. Prediction threshold select karte waqt false positives aur false negatives ki cost dekho."
+      }
     }
   ]
 }
