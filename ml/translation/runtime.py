@@ -7,9 +7,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
+from .ollama_service import DEFAULT_OLLAMA_URL, OllamaServiceError, local_service
 from .prompt import CONTEXT_LENGTH, HF_MODEL, MAX_NEW_TOKENS, OLLAMA_MODEL
-
-DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 
 
 class ModelError(Exception):
@@ -34,6 +33,18 @@ class OllamaRuntime:
         self.timeout = timeout
         self.is_local = urlparse(base_url).hostname in {"localhost", "127.0.0.1", "::1"}
 
+    def _connect(self, request):
+        try:
+            return urlopen(request, timeout=self.timeout)
+        except URLError as exc:
+            if self.base_url != DEFAULT_OLLAMA_URL or not isinstance(exc.reason, ConnectionRefusedError):
+                raise
+            try:
+                local_service.require_model(self.base_url, self.label)
+            except OllamaServiceError as startup_error:
+                raise ModelError(str(startup_error)) from startup_error
+            return urlopen(request, timeout=self.timeout)
+
     @contextmanager
     def _response(self, job, stream=False):
         messages = job.messages()
@@ -54,7 +65,7 @@ class OllamaRuntime:
             {"Content-Type": "application/json"}, method="POST",
         )
         try:
-            with urlopen(request, timeout=self.timeout) as response:
+            with self._connect(request) as response:
                 yield response
         except HTTPError as exc:
             if exc.code == 404:
@@ -66,7 +77,7 @@ class OllamaRuntime:
                 raise ModelError("The model timed out. Try a shorter passage.", 504) from exc
             if self.base_url == DEFAULT_OLLAMA_URL:
                 raise ModelError(
-                    "Ollama is offline. Start Aster AI with `python manage.py runworkspace`, then retry."
+                    "Ollama could not be reached. Select Retry reply to try again."
                 ) from exc
             raise ModelError("The configured Ollama server is unavailable. Check its connection and retry.") from exc
         except ValueError as exc:

@@ -21,6 +21,29 @@ class TranslationTests(TestCase):
     def post(self, job, client=None, **headers):
         return (client or self.client).post(self.endpoint, job, content_type="application/json", **headers)
 
+    @patch("ml.translation.runtime.local_service.require_model")
+    @patch("ml.translation.runtime.urlopen")
+    def test_default_local_connection_recovers_and_resends_request(self, upstream, require_model):
+        upstream.side_effect = [
+            URLError(ConnectionRefusedError()),
+            io.BytesIO(b'{"message":{"content":"Ollama is back online."}}'),
+        ]
+        response = self.post({"message": "Hello"})
+        self.assertEqual(response.json()["answer"], "Ollama is back online.")
+        require_model.assert_called_once_with(self.runtime.base_url, self.runtime.label)
+        self.assertEqual(upstream.call_count, 2)
+        self.assertIs(upstream.call_args_list[0].args[0], upstream.call_args_list[1].args[0])
+
+    @patch("ml.translation.runtime.local_service.require_model")
+    @patch("ml.translation.runtime.urlopen", side_effect=URLError(ConnectionRefusedError()))
+    def test_custom_connection_does_not_start_local_ollama(self, upstream, require_model):
+        with patch("apps.translation.views.default_runtime", return_value=OllamaRuntime(
+            "test-model", "https://model.example.test", 5,
+        )):
+            self.assertEqual(self.post({"message": "Hello"}).status_code, 503)
+        upstream.assert_called_once()
+        require_model.assert_not_called()
+
     @patch("ml.translation.runtime.urlopen")
     def test_workspace_csrf_and_unicode_round_trip(self, upstream):
         client = Client(enforce_csrf_checks=True)
