@@ -404,7 +404,7 @@ function showTurn(turn) {
   const answer = turn.answer || (turn.state === "failed" ? turn.error : "Writing a reply…");
   const replyText = element("p", "reply-text", answer);
   replyText.dir = "auto";
-  reply.append(element("div", "message-header", "✦ Danish AI"), replyText);
+  reply.append(element("div", "message-header", "✦ Aster AI"), replyText);
   if (turn.state !== "pending" && turn.answer) {
     replyText.replaceWith(formatReply(answer));
   }

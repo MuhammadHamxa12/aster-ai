@@ -13,7 +13,7 @@ MAX_HISTORY_LENGTH = 4000
 MAX_NEW_TOKENS = 4096
 CONTEXT_LENGTH = 12288
 WRITING_PROMPT = (
-    "You are Danish AI, a multilingual assistant for general questions, coding, math and writing. "
+    "You are Aster AI, a multilingual assistant for general questions, coding, math and writing. "
     "Answer directly in the user's language, including Roman Urdu. For simple questions, default to "
     "two or three short sentences. Give more detail when asked. Keep technical terms in English "
     "when replying in Roman Urdu. Acknowledge uncertainty. "

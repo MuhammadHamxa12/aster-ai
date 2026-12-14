@@ -17,7 +17,7 @@ TAGS = ("python", "javascript", "php", "sql", "django", "laravel", "pandas", "ty
 
 def api(resource, **params):
     query = urlencode({"site": "stackoverflow", **params})
-    request = Request(f"https://api.stackexchange.com/2.3/{resource}?{query}", headers={"User-Agent": "DanishAI-Research/1.0"})
+    request = Request(f"https://api.stackexchange.com/2.3/{resource}?{query}", headers={"User-Agent": "AsterAI-Research/1.0"})
     with urlopen(request, timeout=12) as response:
         data = response.read(4_000_000)
     payload = json.loads(gzip.decompress(data) if data.startswith(b"\x1f\x8b") else data)

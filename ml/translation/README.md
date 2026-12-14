@@ -1,7 +1,7 @@
-# Tarjuma Writing Assistant
+# Aster AI Workspace
 
 Ask questions about concepts, programming, math, planning, or writing in the
-same chat box. Tarjuma also translates and edits text when asked. Short follow-ups
+same chat box. Aster AI also translates and edits text when asked. Short follow-ups
 can refer to recent messages. The
 workspace stores conversations in Django. The model reads up to three recent
 completed turns within a 4,000-character history budget. New Chat starts a
@@ -31,7 +31,7 @@ runtime. The existing `TRANSLATION_OLLAMA_URL` selects the inference server.
 
 ## Real-data source ranking
 
-Tarjuma can retrieve a public reference passage for a factual question and give
+Aster AI can retrieve a public reference passage for a factual question and give
 it to the local Qwen model as context. The chat shows a source link when a
 passage is supplied. The model handles open-ended requests directly and can
 answer in Roman Urdu. Its reference collection is a local snapshot.
@@ -64,7 +64,7 @@ SQuAD passages come from Wikipedia under CC BY-SA 4.0 and retain article links.
 ## Current versions and 2026 data
 
 For supported software, a question such as “Laravel ka current version knsa
-chal rha ha?” queries the official package registry directly. Tarjuma shows
+chal rha ha?” queries the official package registry directly. Aster AI shows
 the stable version, release date when supplied, and lookup time in Pakistan
 Standard Time. Laravel uses Packagist, and PHP uses PHP.net. A combined version
 question verifies both products, and a short follow-up such as “or php ka”
@@ -74,12 +74,12 @@ processed locally.
 
 The live result is briefly cached for five minutes. If the registry is
 unreachable, a snapshot checked in the past 24 hours can be shown with its
-original verification time and a last-verified label. Tarjuma says when a live
+original verification time and a last-verified label. Aster AI says when a live
 claim cannot be verified. Current-version queries skip the static passage
 ranker. For an older saved version reply, **Check latest** creates a fresh
 check in the same conversation and keeps the original message in history.
 
-Tarjuma collected 130 official stable release records published in 2026 on
+Aster AI collected 130 official stable release records published in 2026 on
 11 December 2026. The reference ranker was refreshed with these records and
 SQuAD. Release-date questions are derived from the official metadata, and the
 release data is split by project for training and evaluation. Historical

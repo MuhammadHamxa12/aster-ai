@@ -375,8 +375,8 @@ def export(request, chat_id):
     for turn in chat.turns.order_by("id").iterator():
         lines.extend(["## You", turn.message])
         if turn.state == Turn.State.COMPLETE:
-            lines.extend(["## Danish AI", turn.answer])
+            lines.extend(["## Aster AI", turn.answer])
             lines.extend(f"- [{source['title']}]({source['url']})" for source in turn.sources)
     response = HttpResponse("\n\n".join(lines), content_type="text/markdown; charset=utf-8")
-    response["Content-Disposition"] = 'attachment; filename="danish-ai-chat.md"'
+    response["Content-Disposition"] = 'attachment; filename="aster-ai-chat.md"'
     return response
