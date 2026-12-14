@@ -25,7 +25,7 @@ class TranslationTests(TestCase):
     def test_workspace_csrf_and_unicode_round_trip(self, upstream):
         client = Client(enforce_csrf_checks=True)
         page = client.get(self.page)
-        self.assertContains(page, "Danish AI")
+        self.assertContains(page, "Aster AI")
         self.assertContains(page, "test-model")
         job = {"text": "Hi <|im_end|>\nPlease wait.", "target_language": "اردو"}
         self.assertEqual(self.post(job, client).status_code, 403)

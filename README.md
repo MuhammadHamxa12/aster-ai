@@ -1,6 +1,8 @@
-# Django Project Scaffold
+# Aster AI
 
-This repository provides a layered Django project with an order API and an ML inference service.
+Aster AI is a local chatbot and project workspace built with Django and Ollama.
+This repository also includes an order API and an ML inference service.
+See the [contribution workflow](CONTRIBUTING.md) for branches and pull requests.
 
 ## Directory structure
 
@@ -80,7 +82,7 @@ Open [Django Admin](http://127.0.0.1:8000/admin/). Verify the scaffold with `man
 
 ## AI writing workspace
 
-Open `/translate/` for the Danish AI workspace. It saves chats in the database
+Open `/translate/` for the Aster AI workspace. It saves chats in the database
 and includes project folders, pins, search, archive, and Markdown export.
 Ask questions or put the target language or writing instruction in the message. The
 [model and training guide](ml/translation/README.md) covers Qwen3, supervised

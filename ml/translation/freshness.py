@@ -97,7 +97,7 @@ class RegistryUnavailable(Exception):
 
 
 def get_json(url):
-    headers = {"User-Agent": "Tarjuma-ReleaseLookup/1.0", "Accept": "application/json"}
+    headers = {"User-Agent": "AsterAI-ReleaseLookup/1.0", "Accept": "application/json"}
     contact = os.environ.get("TARJUMA_REGISTRY_CONTACT", "").strip()
     if contact:
         headers["User-Agent"] += f" (mailto={contact})"
