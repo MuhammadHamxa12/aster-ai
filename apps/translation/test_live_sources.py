@@ -7,7 +7,7 @@ from uuid import uuid4
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
-from ml.translation.live_sources import brave_passages, live_answer, mdn_passages, news_items, public_question, wiki_articles
+from ml.translation.live_sources import brave_passages, live_answer, mdn_passages, mwmbl_passages, news_items, public_question, wiki_articles
 from ml.translation.prompt import WritingRequest
 from ml.translation.runtime import ScratchNoAnswer, ScratchRuntime
 
@@ -16,10 +16,10 @@ from .test_scratch import FOUNDATIONS_PROMPT
 
 class PublicSourceTests(SimpleTestCase):
     def setUp(self):
-        for cache in (wiki_articles, news_items, mdn_passages, brave_passages):
+        for cache in (wiki_articles, news_items, mdn_passages, mwmbl_passages, brave_passages):
             cache.cache_clear()
             self.addCleanup(cache.cache_clear)
-        env = patch.dict("os.environ", {"ASTER_LIVE_SOURCES": "1", "ASTER_BRAVE_API_KEY": ""})
+        env = patch.dict("os.environ", {"ASTER_LIVE_SOURCES": "1", "ASTER_BRAVE_API_KEY": "", "ASTER_GENERAL_WEB": "0"})
         env.start()
         self.addCleanup(env.stop)
 
@@ -118,6 +118,66 @@ class PublicSourceTests(SimpleTestCase):
             answer = live_answer(WritingRequest("What is plasma propulsion?"))
         self.assertIn("produce thrust", answer.text)
         self.assertEqual(answer.references[0][1], "https://example.test/plasma")
+
+    @patch("ml.translation.live_sources._mwmbl_next_request", 0.0)
+    @patch("ml.translation.live_sources.fetch")
+    def test_general_web_index_answers_a_bare_topic_without_credentials(self, fetch):
+        def response(endpoint, params, headers=None):
+            if endpoint.startswith("https://en.wikipedia.org"):
+                return b'{"query":{"pages":[]}}'
+            self.assertEqual(params["q"], "electric kiln controller")
+            self.assertFalse(headers)
+            return json.dumps({"results": [{
+                "title": "Electric kiln controller guide",
+                "url": "https://example.test/kiln-controller",
+                "content": "An electric kiln controller regulates temperature across programmed firing stages.",
+            }]}).encode()
+
+        fetch.side_effect = response
+        with patch.dict("os.environ", {"ASTER_GENERAL_WEB": "1", "ASTER_MWMBL_API_KEY": ""}):
+            answer = live_answer(WritingRequest("Electric kiln controller"))
+        self.assertIn("programmed firing stages", answer.text)
+        self.assertEqual(answer.references[0][1], "https://example.test/kiln-controller")
+
+    @patch("ml.translation.live_sources.fetch")
+    def test_year_question_searches_outside_last_two_weeks_and_prefers_rather_than_predicts_results(self, fetch):
+        year = datetime.now(timezone.utc).year - 1
+        names = [
+            (year - 1, "Past example wins the fictional science prize", "past"),
+            (year, "Science prize winner prediction and odds", "preview"),
+            (year, "How much prize money does the science prize winner get?", "aside"),
+            (year, "Aster Foundation wins the science prize", "result"),
+        ]
+        items = []
+        for item_year, title, slug in names:
+            published = format_datetime(datetime(item_year, 6, 4, tzinfo=timezone.utc))
+            items.append(f"<item><title>{title}</title><link>https://news.google.com/rss/articles/{slug}</link>"
+                         f"<pubDate>{published}</pubDate><source>Example News</source></item>")
+        fetch.return_value = ("<rss><channel>" + "".join(items) + "</channel></rss>").encode()
+        answer = live_answer(WritingRequest(f"Who won the {year} science prize?"))
+        self.assertIn(f"Dated coverage from {year}", answer.text)
+        self.assertIn("Aster Foundation wins", answer.text)
+        self.assertEqual(len(answer.references), 1)
+        self.assertIn(f"after:{year}-01-01", fetch.call_args.args[1]["q"])
+
+    @patch("ml.translation.live_sources._mwmbl_next_request", 0.0)
+    @patch("ml.translation.live_sources.fetch")
+    def test_undated_general_result_does_not_claim_to_answer_latest_question(self, fetch):
+        def response(endpoint, params, headers=None):
+            if endpoint.startswith("https://news.google.com"):
+                return b"<rss><channel></channel></rss>"
+            return json.dumps({"results": [{
+                "title": "Electric kiln controller update",
+                "url": "https://example.test/undated-controller",
+                "content": "An electric kiln controller regulates temperature across programmed firing stages.",
+            }]}).encode()
+
+        fetch.side_effect = response
+        with patch.dict("os.environ", {"ASTER_GENERAL_WEB": "1"}):
+            answer = live_answer(WritingRequest("Latest electric kiln controller updates?"))
+        self.assertIn("couldn't verify", answer.text)
+        self.assertNotIn("programmed firing stages", answer.text)
+        self.assertEqual(answer.references[0][1], "https://example.test/undated-controller")
 
 
 class LiveWorkspaceTests(TestCase):

@@ -10,8 +10,10 @@ from email.utils import parsedate_to_datetime
 from functools import lru_cache
 from html import unescape
 from http.client import HTTPException
+from threading import Lock
 from time import monotonic
 from urllib.parse import urlencode, urlparse
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
@@ -23,18 +25,28 @@ WIKI = "https://en.wikipedia.org/w/api.php"
 NEWS = "https://news.google.com/rss/search"
 MDN = "https://developer.mozilla.org/api/v1/search"
 BRAVE = "https://api.search.brave.com/res/v1/llm/context"
+MWMBL = "https://api.mwmbl.org/api/v2/search/"
 USER_AGENT = "AsterAI/1.0 (https://github.com/MuhammadHamxa12/aster-ai)"
 SEARCH_POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="aster-retrieval")
+MWMBL_LOCK = Lock()
+_mwmbl_next_request = 0.0
 QUESTION = re.compile(
     r"\?|\b(?:what|who|when|where|why|how|explain|define|describe|tell me|"
     r"kia|kya|kon|kaun|kyun|kyu|q|ku|kaise|batao|btao|samjhao|hota|hoti|hai|compare|difference)\b", re.I,
 )
 NEWS_REQUEST = re.compile(r"\b(?:news|headlines|khabar|khabrein|updates?|what happened|kya hua)\b", re.I)
+RECENT_REQUEST = re.compile(r"\b(?:latest|newest|recent|today|current|right now|aaj|ajj|abhi|headlines|news)\b", re.I)
+YEAR = re.compile(r"\b(20\d{2})\b")
+OUTCOME_REQUEST = re.compile(r"\b(?:winner|won|result|results|jeeta|jeeti|jeet\s+gaya)\b", re.I)
+OUTCOME_HINT = re.compile(r"\b(?:wins?|won|winner|champions?|beats?|defeats?|victory|lift(?:s|ed)?|award(?:ed|s)?|claims?)\b", re.I)
+DIRECT_OUTCOME = re.compile(r"\b(?:wins?|won|beats?|defeats?|defeated|crowned|victory|lifts?|lifted|awarded|claims?|clinches?)\b", re.I)
+PREVIEW = re.compile(r"\b(?:predictions?|betting|odds|picks?|preview|who will)\b", re.I)
+SIDE_STORY = re.compile(r"\b(?:prize money|how much|odds|betting|ratings|commercial|revenues?)\b", re.I)
 APPLICATIONS = re.compile(r"\b(?:why|kyun|kyu|ku|q|importance|important|benefits?|applications?|uses?|use cases?|zaroori|zaruri|zrori|zroori|fa[iy]d[ae]|istemal)\b", re.I)
 USAGE_CUES = re.compile(r"\b(?:used|uses|applications?|enables?|helps?|benefits?|advantages?|effective|allows?|valuable|recognition|improves?)\b", re.I)
 WEB_TOPIC = re.compile(r"\b(?:html|css|javascript|web api|dom|flexbox|css grid|fetch api|http headers?)\b", re.I)
 PRIVATE_OR_TASK = re.compile(
-    r"@|https?://|\b(?:password|api key|private key|my account|my address|my phone|my file|my order)\b|"
+    r"@|https?://|\b(?:password|api key|private key|my account|my address|my phone|my file|my order|my name|my email)\b|"
     r"^\s*(?:please\s+)?(?:translate|convert|correct|fix|rewrite|draft|write|summari[sz]e)\b", re.I,
 )
 FILLER = set((
@@ -44,6 +56,7 @@ FILLER = set((
     "latest recent today current news headlines update updates khabar khabrein aaj ajj abhi now happened hua"
     " kyu ku q importance important benefit benefits application applications use uses cases case zaroori zaruri zrori zroori"
     " faida faide fayda fayde istemal useful compare difference between versus vs works work"
+    " bhai bahi kis ne mujhe ap mujhy zara thora please bro hey hello hi salam thanks thank okay ok"
 ).split())
 RELEASE_FILLER = {"bhai", "bahi", "new", "naya", "naye", "introduced", "features", "feature", "aye", "aaye", "changed", "changes"}
 RELEASE_QUERY = re.compile(r"\b(?:features?|changed|changes|what(?:'s| is) new|release notes)\b", re.I)
@@ -56,6 +69,9 @@ class SearchQuery:
     roman: bool
     detail: bool
     fresh: bool
+    year: int | None = None
+    recent: bool = False
+    outcome: bool = False
 
 
 def public_terms(text):
@@ -68,22 +84,32 @@ def public_question(job):
     words = public_terms(message)
     previous = detail_context(job) if detail or not words else None
     subject = previous[0] if previous else message
-    if (detail and previous is None) or job.explicit_translation() or not (QUESTION.search(subject) or NEWS_REQUEST.search(subject)):
+    if (detail and previous is None) or job.explicit_translation() or PRIVATE_OR_TASK.search(subject):
         return None
-    if len(subject) > 180 or "\n" in subject or PRIVATE_OR_TASK.search(subject):
+    if len(subject) > 420:
         return None
     words = public_terms(subject) if previous else words
+    explicitly_public = QUESTION.search(subject) or NEWS_REQUEST.search(subject)
+    if not explicitly_public and (not 1 <= len(words) <= 6 or "\n" in subject
+                                  or re.search(r"\b(?:i|you|my|our|mera|meri|mujhe)\b", subject, re.I)):
+        return None
     if RELEASE_QUERY.search(subject) and any(re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){0,2}", word) for word in words):
         words = tuple(word for word in words if word not in RELEASE_FILLER)
-    if not 1 <= len(words) <= 8 or not any(word.isalpha() for word in words) or any(len(word) > 32 for word in words):
+    if any(len(word) > 32 for word in words):
+        return None
+    words = tuple(dict.fromkeys(words))[:12]
+    if not words or not any(word.isalpha() for word in words):
         return None
     roman = language_is_roman(message) or bool(re.search(r"\b(?:kyu|ku|q|zrori|zroori|zaruri|zaroori)\b", message, re.I))
     roman = roman or bool(previous and language_is_roman(subject))
-    fresh = bool(NEWS_REQUEST.search(subject) or needs_freshness(subject))
+    recent = bool(RECENT_REQUEST.search(subject) or needs_freshness(subject))
+    requested_year = YEAR.search(subject)
+    year = int(requested_year[1]) if requested_year else None
+    fresh = bool(year or recent or NEWS_REQUEST.search(subject))
     intent = "release" if RELEASE_QUERY.search(subject) else (
         "applications" if APPLICATIONS.search(message if not detail else subject) else "background"
     )
-    return SearchQuery(words, intent, roman, detail, fresh)
+    return SearchQuery(words, intent, roman, detail, fresh, year, recent, bool(OUTCOME_REQUEST.search(subject)))
 
 
 def fetch(endpoint, params, headers=None):
@@ -173,6 +199,43 @@ def brave_passages(words, intent, fresh, cache_bucket):
     return passages
 
 
+@lru_cache(maxsize=192)
+def mwmbl_passages(words, intent, freshness_year, fresh, cache_bucket):
+    global _mwmbl_next_request
+    with MWMBL_LOCK:
+        now = monotonic()
+        if now < _mwmbl_next_request:
+            raise OSError("Anonymous web search rate limited locally.")
+        _mwmbl_next_request = now + 1.05
+    query = " ".join(words)
+    if fresh and freshness_year and str(freshness_year) not in words:
+        query = f"{freshness_year} {query}"
+    if intent == "release":
+        query += " official release notes"
+    elif intent == "applications":
+        query += " applications benefits"
+    key = os.environ.get("ASTER_MWMBL_API_KEY", "").strip()
+    headers = {"X-API-Key": key} if key else {}
+    try:
+        payload = json.loads(fetch(MWMBL, {"q": query}, headers))
+    except HTTPError as exc:
+        if exc.code == 429:
+            with MWMBL_LOCK:
+                _mwmbl_next_request = monotonic() + 60
+        raise
+    passages = []
+    for row in payload.get("results", [])[:12]:
+        url, title, text = row.get("url"), row.get("title"), row.get("content")
+        if not all(isinstance(value, str) and value.strip() for value in (url, title, text)):
+            continue
+        parsed = urlparse(url)
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+            continue
+        text = " ".join(text.split())[:600]
+        passages.append(Passage(title[:200], text, url, f"{parsed.hostname} via Mwmbl"))
+    return passages
+
+
 def provider_result(provider, *args):
     try:
         return provider(*args)
@@ -196,22 +259,31 @@ def local_passages(words):
 def retrieve(query):
     time_bucket = int(monotonic() // (300 if query.fresh else 900))
     providers = []
-    if not query.fresh:
+    if query.fresh:
+        providers.append((news_for_query, (query,)))
+    else:
         providers.append((wiki_passages, (query.words, query.detail or query.intent == "applications")))
         if WEB_TOPIC.search(" ".join(query.words)):
             providers.append((mdn_passages, (query.words, time_bucket)))
     if os.environ.get("ASTER_BRAVE_API_KEY", "").strip():
         providers.append((brave_passages, (query.words, query.intent, query.fresh, time_bucket)))
+    if os.environ.get("ASTER_GENERAL_WEB", "1") == "1":
+        year = query.year or (datetime.now(timezone.utc).year if query.fresh else None)
+        providers.append((mwmbl_passages, (query.words, query.intent, year, query.fresh, time_bucket)))
     if len(providers) == 1:
         provider, args = providers[0]
-        return provider_result(provider, *args) or []
+        result = provider_result(provider, *args)
+        return ([], result) if isinstance(result, CurrentAnswer) else (result or [], None)
     futures = [SEARCH_POOL.submit(provider_result, provider, *args) for provider, args in providers]
     if not futures:
-        return []
+        return [], None
     done, pending = wait(futures, timeout=4.5)
     for future in pending:
         future.cancel()
-    return [passage for future in futures if future in done for passage in (future.result() or [])]
+    results = [future.result() for future in futures if future in done]
+    passages = [passage for result in results if isinstance(result, list) for passage in result]
+    dated = next((result for result in results if isinstance(result, CurrentAnswer)), None)
+    return passages, dated
 
 
 def reviewed_applications(query):
@@ -292,19 +364,28 @@ def related_sources(query, passages):
 
 
 @lru_cache(maxsize=128)
-def news_items(words, cache_bucket):
-    payload = fetch(NEWS, {"q": " ".join(words) + " when:14d", "hl": "en-US", "gl": "US", "ceid": "US:en"})
+def news_items(words, start, end, cache_bucket):
+    filters = f" after:{start.isoformat()} before:{end.isoformat()}" if start and end else " when:14d"
+    payload = fetch(NEWS, {"q": " ".join(words) + filters, "hl": "en-US", "gl": "US", "ceid": "US:en"})
     if len(payload) > 256_000 or re.search(rb"<!\s*(?:DOCTYPE|ENTITY)", payload, re.I):
         return ()
     return tuple(ElementTree.fromstring(payload).findall("./channel/item")[:25])
 
 
-def news_answer(words, roman):
+def news_answer(words, roman, year=None, outcome=False):
     current = datetime.now(timezone.utc)
+    start = datetime(year, 1, 1, tzinfo=timezone.utc) if year else current - timedelta(days=14)
+    end = min(datetime(year + 1, 1, 1, tzinfo=timezone.utc), current + timedelta(hours=1)) if year else current + timedelta(hours=1)
+    if start >= end:
+        return None
     query = {stem(word) for word in words}
+    outcome_words = {"winner", "won", "result", "jeeta", "jeeti"}
+    topic = query - outcome_words if outcome else query
+    matches = []
     headlines, references = [], []
     seen = set()
-    for item in news_items(words, int(monotonic() // 300)):
+    for item in news_items(words, start.date() if year else None, end.date() + timedelta(days=1) if year else None,
+                           int(monotonic() // 300)):
         title = (item.findtext("title") or "").strip()
         publisher = (item.findtext("source") or "").strip()
         url = item.findtext("link") or ""
@@ -313,23 +394,47 @@ def news_answer(words, roman):
                 or not parsed.path.startswith(("/rss/articles/", "/articles/"))):
             continue
         headline = title.removesuffix(f" - {publisher}")
-        if headline.casefold() in seen or not query <= {stem(word) for word in public_terms(headline)}:
+        headline_words = {stem(word) for word in public_terms(headline)}
+        overlap = len(topic & headline_words)
+        if headline.casefold() in seen or overlap < max(1, (len(topic) * 2 + 2) // 3):
+            continue
+        if outcome and (not OUTCOME_HINT.search(headline) or PREVIEW.search(headline) or SIDE_STORY.search(headline)):
+            continue
+        headline_years = YEAR.findall(headline)
+        if year and headline_years and str(year) not in headline_years:
             continue
         try:
             published = parsedate_to_datetime(item.findtext("pubDate") or "")
         except (ValueError, TypeError):
             continue
-        if published.tzinfo is None or not current - timedelta(days=14) <= published <= current + timedelta(hours=1):
+        if published.tzinfo is None or not start <= published <= end:
             continue
         seen.add(headline.casefold())
+        direct = outcome and bool(DIRECT_OUTCOME.search(headline))
+        matches.append((direct, overlap, published, headline, publisher, url))
+    matches.sort(key=lambda item: item[:3], reverse=True)
+    for _, _, published, headline, publisher, url in matches[:3]:
         headlines.append(f"- {headline} ({publisher}, {published.date().isoformat()})")
         references.append((f"{publisher} · {published.date().isoformat()}", url, ""))
-        if len(headlines) == 3:
-            break
     if not headlines:
         return None
     intro = "Is topic par recent headlines" if roman else "Recent headlines on this topic"
+    if year:
+        intro = f"{year} ki dated coverage" if roman else f"Dated coverage from {year}"
     return CurrentAnswer(f"**{intro}**\n\n" + "\n".join(headlines), tuple(references))
+
+
+def news_for_query(query):
+    words = tuple(word for word in query.words if word != str(query.year))
+    if query.outcome:
+        words = tuple("winner" if word in {"jeeta", "jeeti", "won"} else word for word in words)
+    if not words:
+        return None
+    recent_window = query.recent and query.year in {None, datetime.now(timezone.utc).year}
+    answer = news_answer(words, query.roman, None if recent_window else query.year, query.outcome)
+    if not answer and recent_window and query.year:
+        return news_answer(words, query.roman, query.year, query.outcome)
+    return answer
 
 
 def live_answer(job):
@@ -337,14 +442,13 @@ def live_answer(job):
         return None
     if answer := reviewed_applications(search):
         return answer
+    passages, dated = retrieve(search)
     if search.fresh:
-        year = str(datetime.now(timezone.utc).year)
-        news_words = tuple(word for word in search.words if word != year)
-        if news_words and not any(re.fullmatch(r"(?:19|20)\d{2}", word) for word in news_words):
-            if news := provider_result(news_answer, news_words, search.roman):
-                return news
-        passages = retrieve(search)
-        return compose(search, passages) or related_sources(search, passages)
-    passages = retrieve(search)
+        if dated:
+            return dated
+        dated_provider_passages = [passage for passage in passages if not passage.aliases.endswith(" via Mwmbl")
+                                   or (search.year and not search.recent and str(search.year) in YEAR.findall(passage.text)
+                                       and not (search.outcome and PREVIEW.search(passage.text)))]
+        return compose(search, dated_provider_passages) or related_sources(search, passages)
     return (compose(search, passages) or compose(search, provider_result(local_passages, search.words) or [])
             or related_sources(search, passages))
