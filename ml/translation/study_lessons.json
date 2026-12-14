@@ -1,0 +1,60 @@
+{
+  "title": "Deep learning foundations",
+  "sources": [
+    ["Python · Tutorial", "https://docs.python.org/3/tutorial/"],
+    ["NumPy · Quickstart", "https://numpy.org/doc/stable/user/quickstart.html"],
+    ["Git · Recording changes", "https://git-scm.com/book/en/v2/Git-Basics-Recording-Changes-to-the-Repository"],
+    ["Google · Linear regression", "https://developers.google.com/machine-learning/crash-course/linear-regression"],
+    ["Google · Logistic regression", "https://developers.google.com/machine-learning/crash-course/logistic-regression"]
+  ],
+  "topics": [
+    {
+      "title": "Python",
+      "terms": ["python"],
+      "english": "Use lists and functions to transform small datasets. For example, `sum([2, 4, 6]) / 3` gives `4`. Practice with loops, clean inputs, and functions you can test independently.",
+      "roman_urdu": "Lists aur functions se data process karo. Misal: `sum([2, 4, 6]) / 3` ka result `4` hai. Loops, input cleaning aur chhote testable functions practice karo."
+    },
+    {
+      "title": "NumPy",
+      "terms": ["numpy"],
+      "english": "`X = np.array([[1, 2], [3, 4]])` has shape `(2, 2)`. `X.mean(axis=0)` computes the column means `[2, 3]`. Rows can represent examples and columns can represent features.",
+      "roman_urdu": "`X = np.array([[1, 2], [3, 4]])` ki shape `(2, 2)` hai. `X.mean(axis=0)` column means `[2, 3]` deta hai. Rows examples aur columns features represent kar sakte hain."
+    },
+    {
+      "title": "Git",
+      "terms": ["git"],
+      "english": "Use `git status` to inspect changes, `git add train.py` to stage a file, and `git commit -m \"Add training loop\"` to record a snapshot. Train from a known commit so you can reproduce the run.",
+      "roman_urdu": "`git status` se changes dekho, `git add train.py` se file stage karo, aur `git commit -m \"Add training loop\"` se snapshot save karo. Run reproduce karne ke liye training ka commit note karo."
+    },
+    {
+      "title": "Vectors and matrices",
+      "terms": ["vector", "vectors", "matrix", "matrices", "linear algebra"],
+      "english": "A vector holds a list of values, and a matrix arranges values in rows and columns. A dot product is `x · w = Σ xᵢwᵢ`. For `x = [2, 3]` and `w = [4, 5]`, it gives `2 × 4 + 3 × 5 = 23`.",
+      "roman_urdu": "Vector values ki list hai. Matrix unhein rows aur columns mein arrange karti hai. Dot product ka formula `x · w = Σ xᵢwᵢ` hai. Agar `x = [2, 3]` aur `w = [4, 5]`, to jawab `2 × 4 + 3 × 5 = 23` hai."
+    },
+    {
+      "title": "Gradients",
+      "terms": ["gradient", "gradients", "gradient descent"],
+      "english": "Gradient descent updates a weight using `w_new = w − η∇L(w)`. With `L(w) = w²`, `w = 3`, and learning rate `η = 0.1`, the gradient is `6` and the new weight is `2.4`.",
+      "roman_urdu": "Gradient batata hai ke weight badalne par loss kis direction mein badalta hai. Update `w_new = w − η∇L(w)` hai. `L(w) = w²`, `w = 3` aur `η = 0.1` par gradient `6` aur naya weight `2.4` hai."
+    },
+    {
+      "title": "Probability and statistics",
+      "terms": ["probability", "statistics", "variance", "mean"],
+      "english": "For equally likely outcomes, `P(A) = favorable outcomes / total outcomes`. An even result on a fair die has probability `3/6 = 0.5`. For values `[2, 4, 6]`, the mean `Σxᵢ/n` is `4` and the population variance `Σ(xᵢ − μ)²/n` is `8/3`.",
+      "roman_urdu": "Fair die par even number ki probability `3/6 = 0.5` hai, kyun ke 6 mein se 3 outcomes even hain. `[2, 4, 6]` ka mean `Σxᵢ/n = 4` aur population variance `Σ(xᵢ − μ)²/n = 8/3` hai."
+    },
+    {
+      "title": "Linear regression",
+      "terms": ["linear regression", "linear aur logistic regression", "linear and logistic regression"],
+      "english": "Predict a number with `ŷ = w·x + b`. A common loss is `MSE = Σ(yᵢ − ŷᵢ)²/n`. With `w = 2`, `x = 4`, `b = 1`, and actual value `8`, the prediction is `9` and the squared error is `1`.",
+      "roman_urdu": "Numeric value predict karne ka formula `ŷ = w·x + b` hai. Common loss `MSE = Σ(yᵢ − ŷᵢ)²/n` hai. `w = 2`, `x = 4`, `b = 1` aur actual value `8` ho to prediction `9` aur squared error `1` hai."
+    },
+    {
+      "title": "Logistic regression",
+      "terms": ["logistic regression", "linear aur logistic regression", "linear and logistic regression", "sigmoid"],
+      "english": "For binary classification, convert score `z = w·x + b` to `p = 1/(1 + exp(−z))`. If `z = 0`, then `p = 0.5`. Binary log loss for one example is `−[y ln(p) + (1 − y) ln(1 − p)]`.",
+      "roman_urdu": "Binary classification mein score `z = w·x + b` ko probability `p = 1/(1 + exp(−z))` mein convert karo. `z = 0` par `p = 0.5` hai. Ek example ka binary log loss `−[y ln(p) + (1 − y) ln(1 − p)]` hai."
+    }
+  ]
+}

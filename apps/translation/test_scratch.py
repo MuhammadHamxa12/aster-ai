@@ -7,17 +7,23 @@ import numpy as np
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
-from ml.translation.knowledge import definition_answer, roadmap_answer
+from ml.translation.knowledge import definition_answer, lesson_answer, roadmap_answer
 from ml.translation.prompt import WritingRequest
 from ml.translation.runtime import ModelError, ScratchRuntime, default_runtime
 from ml.translation.scratch_model import (
     ASSISTANT, CONTEXT, END, FORMAT_VERSION, VOCABULARY, WIDTH, CharacterTransformer, byte_tokens,
 )
+from ml.translation.train_scratch import compare_held_out
 
 
 ROADMAP_PROMPT = (
     "Deep learning k sab road map btao latest 2026 ka points ma sab topics btana "
     "sab major important topics databases sab kxh"
+)
+FOUNDATIONS_PROMPT = (
+    "Python, NumPy aur Git seekho. Vectors, matrices, gradients, probability aur statistics cover karo. "
+    "Neural networks se pehle linear aur logistic regression implement karo.\n\n"
+    "yai sab points example k sath farmulas k sath sab kxh shear kro"
 )
 
 
@@ -53,6 +59,36 @@ class ScratchTests(SimpleTestCase):
             runtime = ScratchRuntime(Path(directory) / "absent.npz")
             with self.assertRaisesMessage(ModelError, "ml.translation.train_scratch"):
                 runtime.prepare()
+
+    def test_longer_checkpoint_uses_its_own_context_budget(self):
+        model = CharacterTransformer(VOCABULARY, 1024, np.random.default_rng(0), width=WIDTH)
+        for weights in model.weights.values():
+            weights.fill(0)
+        model.weights["embedding"][ASSISTANT, 0] = 1
+        model.weights["output"][0, byte_tokens("4")[0]] = 30
+        model.weights["bias"][END] = 15
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "weights.npz"
+            np.savez(checkpoint, format_version=FORMAT_VERSION, **model.weights)
+            runtime = ScratchRuntime(checkpoint)
+            self.assertEqual(runtime.translate(WritingRequest("Long prompt " * 30)), "4")
+            with self.assertRaisesMessage(ModelError, "925 UTF-8 bytes"):
+                runtime.translate(WritingRequest("Long prompt " * 85))
+
+    def test_foundations_lookup_preserves_other_python_requests(self):
+        for message in (
+            "Give a Python example that reads nested JSON", "Translate the examples into French",
+            "Explain logistic regression without examples in my uploaded report",
+        ):
+            with self.subTest(message=message):
+                self.assertIsNone(lesson_answer(WritingRequest(message)))
+
+    def test_more_nonmatching_replies_do_not_qualify_checkpoint_for_review(self):
+        parent = {"writing": {"answered": 2, "exact_matches": 1}}
+        noisier = {"writing": {"answered": 5, "exact_matches": 2}}
+        improved = {"writing": {"answered": 3, "exact_matches": 2}}
+        self.assertFalse(compare_held_out(parent, noisier)["eligible_for_review"])
+        self.assertTrue(compare_held_out(parent, improved)["eligible_for_review"])
 
     def test_definition_lookup_leaves_other_requests_to_the_model(self):
         for message in (
@@ -142,5 +178,24 @@ class ScratchRetryTests(TestCase):
         self.assertEqual(recovered["state"], "complete")
         self.assertEqual(recovered["error"], "")
         self.assertIn("PostgreSQL", recovered["answer"])
+        self.assertEqual(len(recovered["sources"]), 5)
+        generate.assert_called_once()
+
+    def test_foundations_retry_reuses_long_failed_turn(self):
+        runtime = ScratchRuntime()
+        chat = self.client.post(reverse("translation:chats"), {}, content_type="application/json").json()["chat"]
+        reply = reverse("translation:reply", args=[chat["id"]])
+        payload = {"message": FOUNDATIONS_PROMPT, "request_id": str(uuid4())}
+        self.assertGreater(len(FOUNDATIONS_PROMPT.encode()), 221)
+        with patch("apps.translation.workspace.default_runtime", return_value=runtime), patch.object(
+            runtime, "translate", side_effect=ModelError("Previous context limit", 422),
+        ) as generate:
+            with patch("apps.translation.workspace.lesson_answer", return_value=None):
+                failed = self.client.post(reply, payload, content_type="application/json").json()["turn"]
+            recovered = self.client.post(reply, {**payload, "retry": True}, content_type="application/json").json()["turn"]
+        self.assertEqual(recovered["id"], failed["id"])
+        self.assertEqual(recovered["state"], "complete")
+        self.assertIn("`w_new = w − η∇L(w)`", recovered["answer"])
+        self.assertIn("`p = 1/(1 + exp(−z))`", recovered["answer"])
         self.assertEqual(len(recovered["sources"]), 5)
         generate.assert_called_once()

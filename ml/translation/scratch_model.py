@@ -13,8 +13,10 @@ FORMAT_VERSION = 1
 BEGIN, END, USER, ASSISTANT, REFERENCE, BYTE_OFFSET = range(6)
 VOCABULARY = BYTE_OFFSET + 256
 CONTEXT = 320
+MAX_CONTEXT = 2048
 WIDTH = 64
 MAX_GENERATED = 160
+REPLY_RESERVE = 96
 MIN_TOKEN_CONFIDENCE = 0.55
 
 
@@ -56,7 +58,13 @@ def load_checkpoint(path):
     with np.load(path, allow_pickle=False) as saved:
         if saved["format_version"].item() != FORMAT_VERSION:
             raise ValueError("Unsupported scratch checkpoint format.")
-        model = CharacterTransformer(VOCABULARY, CONTEXT, np.random.default_rng(0), width=WIDTH)
+        shape = saved["position"].shape
+        if len(shape) != 2:
+            raise ValueError("Invalid scratch positional weights.")
+        context = shape[0]
+        if not REPLY_RESERVE + 4 <= context <= MAX_CONTEXT:
+            raise ValueError("Scratch checkpoint context is out of range.")
+        model = CharacterTransformer(VOCABULARY, context, np.random.default_rng(0), width=WIDTH)
         for name, expected in model.weights.items():
             value = saved[name]
             if value.shape != expected.shape or value.dtype != np.float32 or not np.isfinite(value).all():
@@ -69,7 +77,7 @@ def load_checkpoint(path):
 def generate(model, tokens, limit=MAX_GENERATED):
     result = []
     log_probabilities = []
-    for _ in range(min(limit, CONTEXT - len(tokens))):
+    for _ in range(min(limit, len(model.weights["position"]) - len(tokens))):
         logits, _ = model.forward(np.asarray(tokens + result))
         scores = logits[-1].copy()
         scores[[BEGIN, USER, ASSISTANT, REFERENCE]] = -np.inf

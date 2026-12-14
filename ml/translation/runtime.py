@@ -206,10 +206,10 @@ class ScratchRuntime:
 
     def translate(self, job):
         model = self.prepare()
-        from .scratch_model import CONTEXT, generate, prompt_tokens
+        from .scratch_model import REPLY_RESERVE, generate, prompt_tokens
 
         try:
-            tokens = prompt_tokens(job, CONTEXT - 96)
+            tokens = prompt_tokens(job, len(model.weights["position"]) - REPLY_RESERVE)
         except ValueError as exc:
             raise ModelError(str(exc), 422) from exc
         answer = generate(model, tokens)

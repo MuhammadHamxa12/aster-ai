@@ -19,6 +19,7 @@ RANKER = ARTIFACTS / "knowledge" / "ranker.json"
 CORPUS = ARTIFACTS / "squad-dev-v1.1.json"
 NOTES = Path(__file__).with_name("reference_notes.json")
 STUDY_GUIDES = Path(__file__).with_name("study_guides.json")
+STUDY_LESSONS = Path(__file__).with_name("study_lessons.json")
 logger = logging.getLogger(__name__)
 WORD = re.compile(r"\bv?\d+(?:\.\d+){1,3}\b|[^\W_]+", re.I)
 QUESTION = re.compile(
@@ -44,6 +45,12 @@ ROADMAP_FOLLOWUP = re.compile(
 ROADMAP_OTHER_TASK = re.compile(
     r"^(?:please\s+)?(?:translate|convert|rewrite|summari[sz]e|compare|review|critique|write (?:a poem|a story|an email))\b", re.I,
 )
+LESSON_DETAIL = re.compile(r"\b(?:examples?|formulas?|formulae|misal|misaal)\b", re.I)
+FOUNDATIONS_FOLLOWUP = re.compile(r"\b(?:foundations?|first (?:point|section)|pehl[aei] (?:point|section))\b", re.I)
+LESSON_FILLER = re.compile(
+    r"\b(?:a|an|the|of|for|in|with|and|worked|show|give|me|explain|examples?|formulas?|formulae|"
+    r"how|to|calculate|ka|ke|ki|k|aur|sath|saath|misal|misaal|batao|btao|samjhao|please)\b"
+)
 
 
 @dataclass(frozen=True)
@@ -64,6 +71,33 @@ def reference_notes():
 @lru_cache(maxsize=1)
 def study_guides():
     return json.loads(STUDY_GUIDES.read_text(encoding="utf-8"))
+
+
+@lru_cache(maxsize=1)
+def study_lessons():
+    return json.loads(STUDY_LESSONS.read_text(encoding="utf-8"))
+
+
+def lesson_answer(job):
+    text = job.text
+    if not LESSON_DETAIL.search(text) or ROADMAP_OTHER_TASK.match(text.strip()) or job.explicit_translation():
+        return None
+    lesson = study_lessons()
+    words = " " + " ".join(WORD.findall(text.casefold())) + " "
+    topics = [topic for topic in lesson["topics"] if any(f" {term} " in words for term in topic["terms"])]
+    if len(topics) == 1:
+        subject = " ".join(LESSON_FILLER.sub("", words).split())
+        if subject not in topics[0]["terms"]:
+            return None
+    if not topics and FOUNDATIONS_FOLLOWUP.search(text) and job.history and DEEP_LEARNING.search(job.history[-1][0]):
+        topics = lesson["topics"]
+    if not topics:
+        return None
+    roman = ROMAN_URDU.search(text) or re.search(r"\b(?:yai|yeh|sab|sath|saath|kxh|karo|btao)\b", text, re.I)
+    language = "roman_urdu" if roman else "english"
+    sections = [f"### {topic['title']}\n\n{topic[language]}" for topic in topics]
+    references = tuple((title, url, "") for title, url in lesson["sources"])
+    return CurrentAnswer(f"## {lesson['title']}\n\n" + "\n\n".join(sections), references)
 
 
 def roadmap_answer(job):

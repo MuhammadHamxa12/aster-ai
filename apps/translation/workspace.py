@@ -13,7 +13,7 @@ from django.utils.dateparse import parse_datetime
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from ml.translation.knowledge import definition_answer, ground_question, roadmap_answer
+from ml.translation.knowledge import definition_answer, ground_question, lesson_answer, roadmap_answer
 from ml.translation.freshness import current_answer
 from ml.translation.prompt import MAX_HISTORY_LENGTH, MAX_HISTORY_TURNS, WritingRequest
 from ml.translation.runtime import ModelError, ScratchRuntime, checked_output, default_runtime
@@ -24,6 +24,8 @@ PAGE_SIZE = 30
 
 
 def verified_answer(job, runtime):
+    if isinstance(runtime, ScratchRuntime) and (lesson := lesson_answer(job)):
+        return lesson
     if isinstance(runtime, ScratchRuntime) and (roadmap := roadmap_answer(job)):
         return roadmap
     answer = current_answer(job)
