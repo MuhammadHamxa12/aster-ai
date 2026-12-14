@@ -1,6 +1,7 @@
 # Aster AI
 
-Aster AI is a local chatbot and project workspace built with Django and Ollama.
+Aster AI is a local Django chatbot and project workspace. Its default backend
+uses a small experimental Transformer trained from scratch with NumPy.
 This repository also includes an order API and an ML inference service.
 See the [contribution workflow](CONTRIBUTING.md) for branches and pull requests.
 
@@ -82,15 +83,13 @@ Open [Django Admin](http://127.0.0.1:8000/admin/). Verify the scaffold with `man
 
 ## AI writing workspace
 
-For chat, use `manage.py runworkspace` in place of `manage.py runserver`.
-It checks the configured model and starts local Ollama when needed. Follow the
-[Windows model setup](ml/translation/README.md#windows-par-app-chalana) for a new checkout.
+For chat, train the model with the [scratch training guide](ml/translation/README.md#train-aster-from-scratch),
+then run `manage.py runworkspace`. It checks the checkpoint before starting Django.
 
 Open `/translate/` for the Aster AI workspace. It saves chats in the database
 and includes project folders, pins, search, archive, and Markdown export.
-Ask questions or put the target language or writing instruction in the message. The
-[model and training guide](ml/translation/README.md) covers Qwen3, supervised
-fine-tuning, evaluation, and a small Transformer trained on the CPU.
+The scratch model is a CPU-scale experiment. The workspace also supports an
+explicitly configured [Ollama or Qwen fine-tuning workflow](ml/translation/README.md#windows-par-app-chalana).
 
 ## Delivery risk data preparation
 

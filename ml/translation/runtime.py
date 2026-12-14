@@ -3,9 +3,11 @@ import os
 import threading
 from contextlib import contextmanager
 from functools import lru_cache
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
+from zipfile import BadZipFile
 
 from .ollama_service import DEFAULT_OLLAMA_URL, OllamaServiceError, local_service
 from .prompt import CONTEXT_LENGTH, HF_MODEL, MAX_NEW_TOKENS, OLLAMA_MODEL
@@ -178,16 +180,59 @@ class TransformersRuntime:
             )
 
 
+class ScratchRuntime:
+    label = "Aster Scratch v1 (experimental)"
+    is_local = True
+
+    def __init__(self, checkpoint=None):
+        self.checkpoint = checkpoint
+        self._lock = threading.Lock()
+        self._model = None
+
+    def prepare(self):
+        with self._lock:
+            if self._model is None:
+                try:
+                    from .scratch_model import CHECKPOINT, load_checkpoint
+
+                    self._model = load_checkpoint(Path(self.checkpoint) if self.checkpoint else CHECKPOINT)
+                except FileNotFoundError as exc:
+                    raise ModelError("Aster Scratch weights are missing. Run `python -m ml.translation.train_scratch` first.") from exc
+                except ImportError as exc:
+                    raise ModelError("Aster Scratch requires NumPy. Install the project requirements.") from exc
+                except (OSError, ValueError, KeyError, TypeError, BadZipFile) as exc:
+                    raise ModelError("Aster Scratch could not load its weights. Check ASTER_MODEL_CHECKPOINT.") from exc
+            return self._model
+
+    def translate(self, job):
+        model = self.prepare()
+        from .scratch_model import CONTEXT, generate, prompt_tokens
+
+        try:
+            tokens = prompt_tokens(job, CONTEXT - 96)
+        except ValueError as exc:
+            raise ModelError(str(exc), 422) from exc
+        answer = generate(model, tokens)
+        if not answer:
+            raise ModelError("The experimental Aster model could not complete a confident reply. Try a shorter, simpler prompt.", 422)
+        return answer
+
+
 @lru_cache(maxsize=1)
 def default_runtime():
-    if os.environ.get("TRANSLATION_BACKEND", "ollama") == "transformers":
+    backend = os.environ.get("TRANSLATION_BACKEND", "scratch")
+    if backend == "scratch":
+        return ScratchRuntime(os.environ.get("ASTER_MODEL_CHECKPOINT"))
+    if backend == "transformers":
         return TransformersRuntime(
             os.environ.get("TRANSLATION_HF_MODEL", HF_MODEL),
             os.environ.get("TRANSLATION_ADAPTER") or None,
             os.environ.get("TRANSLATION_LOAD_IN_4BIT") == "1",
         )
-    return OllamaRuntime(
-        os.environ.get("TRANSLATION_OLLAMA_MODEL", OLLAMA_MODEL),
-        os.environ.get("TRANSLATION_OLLAMA_URL", DEFAULT_OLLAMA_URL),
-        float(os.environ.get("TRANSLATION_TIMEOUT", "300")),
-    )
+    if backend == "ollama":
+        return OllamaRuntime(
+            os.environ.get("TRANSLATION_OLLAMA_MODEL", OLLAMA_MODEL),
+            os.environ.get("TRANSLATION_OLLAMA_URL", DEFAULT_OLLAMA_URL),
+            float(os.environ.get("TRANSLATION_TIMEOUT", "300")),
+        )
+    raise ValueError("TRANSLATION_BACKEND must be scratch, ollama, or transformers.")
