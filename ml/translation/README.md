@@ -120,7 +120,7 @@ For editing, try `Fix my English: She dont know where he go yesterday.` or
 
    ```powershell
    ollama pull qwen3:4b-instruct-2507-q4_K_M
-   .\.venv\Scripts\python.exe manage.py runserver
+   .\.venv\Scripts\python.exe manage.py runworkspace
    ```
 
 3. Open `http://127.0.0.1:8000/translate/`. Send one of the requests above.
@@ -129,15 +129,12 @@ For editing, try `Fix my English: She dont know where he go yesterday.` or
    has been pulled. Each message accepts up to 4,000 characters.
 
 If this workspace already contains the portable Ollama executable and weights
-under `ml/translation/artifacts/runtime`, you can reuse them. Run the following
-in one PowerShell window and start Django in a second window.
-
-```powershell
-$runtimePath = (Resolve-Path "ml/translation/artifacts/runtime").Path
-$env:OLLAMA_MODELS = Join-Path $runtimePath "models"
-$env:OLLAMA_NO_CLOUD = "1"
-& (Join-Path $runtimePath "portable/ollama.exe") serve
-```
+under `ml/translation/artifacts/runtime`, run `manage.py runworkspace` directly.
+It reuses an Ollama server already listening on the default local endpoint, or
+starts the portable installation when available. It checks the configured
+model before starting Django. For a custom `TRANSLATION_OLLAMA_URL`, start
+that Ollama server separately. After restoring the model, select **Retry reply**
+on the failed chat turn to reuse the original message.
 
 The web page sends the instruction and recent turns to Django. Django validates
 them, prepares the prompt and sends it to

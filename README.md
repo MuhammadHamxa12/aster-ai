@@ -82,6 +82,10 @@ Open [Django Admin](http://127.0.0.1:8000/admin/). Verify the scaffold with `man
 
 ## AI writing workspace
 
+For chat, use `manage.py runworkspace` in place of `manage.py runserver`.
+It checks the configured model and starts local Ollama when needed. Follow the
+[Windows model setup](ml/translation/README.md#windows-par-app-chalana) for a new checkout.
+
 Open `/translate/` for the Aster AI workspace. It saves chats in the database
 and includes project folders, pins, search, archive, and Markdown export.
 Ask questions or put the target language or writing instruction in the message. The

@@ -9,6 +9,8 @@ from urllib.request import Request, urlopen
 
 from .prompt import CONTEXT_LENGTH, HF_MODEL, MAX_NEW_TOKENS, OLLAMA_MODEL
 
+DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
+
 
 class ModelError(Exception):
     def __init__(self, message, status=503):
@@ -27,7 +29,8 @@ def checked_output(content, truncated=False):
 class OllamaRuntime:
     def __init__(self, model, base_url, timeout):
         self.label = model
-        self.url = base_url.rstrip("/") + "/api/chat"
+        self.base_url = base_url.rstrip("/")
+        self.url = self.base_url + "/api/chat"
         self.timeout = timeout
         self.is_local = urlparse(base_url).hostname in {"localhost", "127.0.0.1", "::1"}
 
@@ -61,7 +64,11 @@ class OllamaRuntime:
             reason = getattr(exc, "reason", exc)
             if isinstance(reason, TimeoutError):
                 raise ModelError("The model timed out. Try a shorter passage.", 504) from exc
-            raise ModelError("Ollama is unavailable. Start Ollama and try again.") from exc
+            if self.base_url == DEFAULT_OLLAMA_URL:
+                raise ModelError(
+                    "Ollama is offline. Start Aster AI with `python manage.py runworkspace`, then retry."
+                ) from exc
+            raise ModelError("The configured Ollama server is unavailable. Check its connection and retry.") from exc
         except ValueError as exc:
             raise ModelError("Ollama returned an invalid response.", 502) from exc
 
@@ -170,6 +177,6 @@ def default_runtime():
         )
     return OllamaRuntime(
         os.environ.get("TRANSLATION_OLLAMA_MODEL", OLLAMA_MODEL),
-        os.environ.get("TRANSLATION_OLLAMA_URL", "http://127.0.0.1:11434"),
+        os.environ.get("TRANSLATION_OLLAMA_URL", DEFAULT_OLLAMA_URL),
         float(os.environ.get("TRANSLATION_TIMEOUT", "300")),
     )
