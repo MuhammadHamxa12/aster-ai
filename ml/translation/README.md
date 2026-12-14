@@ -57,13 +57,22 @@ topics or expand the foundations section of the roadmap.
 
 ### Live public sources
 
-For eligible public factual questions, Aster Scratch can read a relevant
-Wikipedia extract. Time-sensitive questions can also show matching recent
-headlines with publication dates from Google News RSS. Supported software
-releases continue through their official registries. These are live lookups,
-so the returned text depends on source availability and coverage. An extract
-can appear in English even when the question is in Roman Urdu. Wikipedia
-extracts link to the article and follow [Wikipedia's text licensing terms](https://en.wikipedia.org/wiki/Wikipedia:Copyrights).
+For eligible factual questions, the local RAG pipeline removes query filler,
+separates the topic from the question intent, and retrieves candidate passages.
+It uses Wikimedia for general subjects, MDN for web-development questions, and
+the local passage index as an offline source when a live lookup misses. Latest
+software releases use official registries. Recent news shows relevant headlines
+with publication dates from Google News RSS.
+
+For broader web coverage, configure `ASTER_BRAVE_API_KEY` as a server-side
+environment variable. The optional Brave LLM Context provider returns passages
+from a general web index and uses a freshness filter for current questions.
+The keyed provider is optional. The workspace runs without it. When several
+providers are eligible, requests share a bounded lookup window and cached
+responses. The app ranks passage matches and composes a cited extractive answer.
+Reviewed explanations are available for selected topics. General source extracts
+can be in English when the question is in Roman Urdu. Wikipedia extracts link
+to the article and follow [Wikipedia's text licensing terms](https://en.wikipedia.org/wiki/Wikipedia:Copyrights).
 
 Set `ASTER_LIVE_SOURCES=0` to disable Wikipedia and news lookups. Requests send
 extracted topic terms. Full conversation history and training examples stay
