@@ -12,12 +12,13 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote
 
-from .freshness import CurrentAnswer, HISTORY, needs_freshness
+from .freshness import CurrentAnswer, HISTORY, RELEASE, ROMAN_URDU, needs_freshness
 
 ARTIFACTS = Path(__file__).parent / "artifacts"
 RANKER = ARTIFACTS / "knowledge" / "ranker.json"
 CORPUS = ARTIFACTS / "squad-dev-v1.1.json"
 NOTES = Path(__file__).with_name("reference_notes.json")
+STUDY_GUIDES = Path(__file__).with_name("study_guides.json")
 logger = logging.getLogger(__name__)
 WORD = re.compile(r"\bv?\d+(?:\.\d+){1,3}\b|[^\W_]+", re.I)
 QUESTION = re.compile(
@@ -34,6 +35,15 @@ STOP = set(
 VERSION_QUERY = re.compile(r"\bv?\d+(?:\.\d+){1,3}\b", re.I)
 DEFINITION_PREFIX = re.compile(r"^(?:what (?:is|are) (?:a |an |the )?|define |explain |describe |tell me about )")
 DEFINITION_SUFFIX = re.compile(r" (?:kia|kya|kiya)(?: (?:ha|hai|hain|he|hota hai|hoti hai))?$")
+ROADMAP = re.compile(r"\b(?:road\s*maps?|study\s+plans?|learning\s+paths?|curriculum|syllabus)\b", re.I)
+DEEP_LEARNING = re.compile(r"\bdeep[\s-]+(?:learning|learnign)\b", re.I)
+ROADMAP_FOLLOWUP = re.compile(
+    r"(?:aur\s+|and\s+)?(?:(?:is\s*ka|its|the)\s+)?(?:road\s*map|study plan|learning path)"
+    r"(?:\s+(?:batao|btao|please|dikhao))?[.!?]*", re.I,
+)
+ROADMAP_OTHER_TASK = re.compile(
+    r"^(?:please\s+)?(?:translate|convert|rewrite|summari[sz]e|compare|review|critique|write (?:a poem|a story|an email))\b", re.I,
+)
 
 
 @dataclass(frozen=True)
@@ -49,6 +59,30 @@ class Passage:
 @lru_cache(maxsize=1)
 def reference_notes():
     return [Passage(**row) for row in json.loads(NOTES.read_text(encoding="utf-8"))]
+
+
+@lru_cache(maxsize=1)
+def study_guides():
+    return json.loads(STUDY_GUIDES.read_text(encoding="utf-8"))
+
+
+def roadmap_answer(job):
+    text = job.text.strip()
+    if not ROADMAP.search(text) or ROADMAP_OTHER_TASK.match(text) or RELEASE.search(text) or job.explicit_translation():
+        return None
+    subject = text
+    if ROADMAP_FOLLOWUP.fullmatch(text) and job.history:
+        subject = job.history[-1][0]
+    if not DEEP_LEARNING.search(subject):
+        return None
+    guide = study_guides()["deep_learning"]
+    roman = ROMAN_URDU.search(text) or re.search(r"\b(?:btao|iska|samjhao)\b", text, re.I)
+    if subject != text and not roman:
+        roman = ROMAN_URDU.search(subject)
+    sections = guide["roman_urdu" if roman else "english"]
+    body = "\n\n".join(f"{number}. {section}" for number, section in enumerate(sections, 1))
+    references = tuple((title, url, "") for title, url in guide["sources"])
+    return CurrentAnswer(f"## {guide['title']}\n\n{body}", references)
 
 
 def definition_answer(job):

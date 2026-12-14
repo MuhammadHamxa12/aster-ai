@@ -1,0 +1,32 @@
+{
+  "deep_learning": {
+    "title": "Deep learning study roadmap",
+    "english": [
+      "**Foundations.** Learn Python, NumPy, Git, vectors and matrices, gradients, probability, and basic statistics. Implement linear and logistic regression before moving to neural networks.",
+      "**Data and databases.** Practice PostgreSQL queries, joins, aggregates, and window functions. Load training records into pandas or Arrow, keep larger tabular snapshots in Parquet, and track dataset versions. Learn how to split data without leakage.",
+      "**Machine learning and evaluation.** Build a simple baseline first. Learn train/validation/test splits, cross-validation, classification and regression metrics, class imbalance, and error analysis.",
+      "**Neural network training.** Use PyTorch tensors, data loaders, autograd, loss functions, and Adam or SGD. Learn checkpoints, learning-rate schedules, regularization, normalization, and how to investigate overfitting.",
+      "**Core architectures.** Train a CNN for images, learn what recurrent models do for sequences, and implement attention and a small Transformer. Study embeddings and tokenization for language tasks.",
+      "**LLMs and retrieval.** Train a small next-token model from random weights, then study instruction tuning, held-out evaluation, and retrieval-augmented generation. Build a small documented retrieval benchmark before choosing a vector index.",
+      "**Deployment and operations.** Serve a model behind an API. Track runs, metrics, datasets, and checkpoints with MLflow. Measure accuracy, latency, memory, and drift before deploying a new checkpoint.",
+      "**Capstone.** Build a data pipeline from PostgreSQL to a PyTorch training job. Compare a simple baseline with your trained model, serve the chosen checkpoint, and publish failure cases and reproducible instructions."
+    ],
+    "roman_urdu": [
+      "**Foundations.** Python, NumPy aur Git seekho. Vectors, matrices, gradients, probability aur statistics cover karo. Neural networks se pehle linear aur logistic regression implement karo.",
+      "**Data aur databases.** PostgreSQL mein queries, joins, aggregates aur window functions practice karo. Training data pandas ya Arrow mein load karo, bari tabular snapshots Parquet mein save karo, aur dataset versions track karo. Splits mein data leakage check karo.",
+      "**Machine learning aur evaluation.** Pehle simple baseline banao. Train, validation aur test splits, cross-validation, classification aur regression metrics, class imbalance aur error analysis seekho.",
+      "**Neural network training.** PyTorch tensors, data loaders, autograd, loss functions aur Adam ya SGD use karo. Checkpoints, learning-rate schedules, regularization aur normalization practice karo. Overfitting ko validation curves se pehchano.",
+      "**Core architectures.** Images ke liye CNN train karo. Sequences ke liye recurrent models ka role samjho, phir attention aur chhota Transformer implement karo. Language data ke liye embeddings aur tokenization seekho.",
+      "**LLMs aur retrieval.** Random weights se chhota next-token model train karo. Phir instruction tuning, held-out evaluation aur retrieval-augmented generation samjho. Vector index select karne se pehle retrieval ka chhota benchmark banao.",
+      "**Deployment aur monitoring.** Model ko API se serve karo. MLflow mein runs, metrics, datasets aur checkpoints track karo. Naya checkpoint deploy karne se pehle accuracy, latency, memory aur drift check karo.",
+      "**Final project.** PostgreSQL se PyTorch training tak pipeline banao. Apne trained model ko simple baseline se compare karo, chuna hua checkpoint serve karo, aur failure cases ke saath chalane ke steps likho."
+    ],
+    "sources": [
+      ["Google · Machine Learning Crash Course", "https://developers.google.com/machine-learning/crash-course"],
+      ["PostgreSQL · SQL tutorial", "https://www.postgresql.org/docs/current/tutorial-sql.html"],
+      ["PyTorch · Learn the Basics", "https://docs.pytorch.org/tutorials/beginner/basics/intro.html"],
+      ["Hugging Face · LLM Course", "https://huggingface.co/learn/llm-course/chapter1/1"],
+      ["MLflow · Experiment Tracking", "https://mlflow.org/docs/latest/ml/tracking/"]
+    ]
+  }
+}

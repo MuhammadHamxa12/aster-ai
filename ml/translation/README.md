@@ -49,6 +49,9 @@ subset of software records and does not constitute comprehensive 2026 knowledge.
 For supported definition questions, Scratch can return a reviewed English or
 Roman Urdu explanation with its source. The local topic matcher tolerates a
 small typo in the subject. Definitions use the reference notes directly.
+Scratch also serves a reviewed deep learning roadmap in English or Roman Urdu,
+with links to the relevant learning resources. Roadmap sections come from local
+study notes and can cover a short follow-up after a deep learning question.
 
 The CPU reference run trained 86,917 parameters. Its pretraining validation
 loss moved from 5.5635 to 2.5392. The final checkpoint produced zero exact
