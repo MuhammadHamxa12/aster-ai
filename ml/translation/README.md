@@ -64,6 +64,13 @@ the local passage index as an offline source when a live lookup misses. Latest
 software releases use official registries. Recent news shows relevant headlines
 with publication dates from Google News RSS.
 
+Questions about release features and changes read official release notes for
+the requested version. Laravel, Django and Python have versioned documentation
+providers. Other known projects and explicitly named public GitHub repositories
+can use the exact release tag. Stable-version lookups and changelog requests use
+separate paths. A partial web match can show related source links without
+claiming the pages verify a direct answer.
+
 For broader web coverage, configure `ASTER_BRAVE_API_KEY` as a server-side
 environment variable. The optional Brave LLM Context provider returns passages
 from a general web index and uses a freshness filter for current questions.
@@ -74,7 +81,7 @@ Reviewed explanations are available for selected topics. General source extracts
 can be in English when the question is in Roman Urdu. Wikipedia extracts link
 to the article and follow [Wikipedia's text licensing terms](https://en.wikipedia.org/wiki/Wikipedia:Copyrights).
 
-Set `ASTER_LIVE_SOURCES=0` to disable Wikipedia and news lookups. Requests send
+Set `ASTER_LIVE_SOURCES=0` to disable public web and release-note lookups. Requests send
 extracted topic terms. Full conversation history and training examples stay
 local. If Scratch abstains or cannot fit a prompt
 and there is no source answer, the workspace asks for clarification in the chat.

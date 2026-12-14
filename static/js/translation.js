@@ -428,8 +428,10 @@ function showTurn(turn) {
     const latestVersion = /\b(current|latest|newest|abhi|aaj|ajj|today)\b/i.test(turn.message)
         && /\b(version|versions|release|stable)\b/i.test(turn.message);
     const phpFollowup = /^(?:or|aur|and|ya|what about|how about)\s+php(?:\s+k[aei])?[?.!]*$/i.test(turn.message.trim());
-    if (chat && !chat.archived && (latestVersion || phpFollowup)) {
-      actions.append(button("Check latest", "subtle-button", () => run(
+    const releaseNotes = /\b(?:features?|changes?|changed|change\s*log|release notes|what(?:'s| is) new)\b/i.test(turn.message)
+        && /\b(?:v?\d{1,3}(?:\.\d{1,3}){0,2}|latest|current)\b/i.test(turn.message);
+    if (chat && !chat.archived && (latestVersion || phpFollowup || releaseNotes)) {
+      actions.append(button(releaseNotes ? "Check release notes" : "Check latest", "subtle-button", () => run(
         () => sendReply(chat, turn.message, crypto.randomUUID()),
       )));
     }

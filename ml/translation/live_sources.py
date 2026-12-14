@@ -45,6 +45,8 @@ FILLER = set((
     " kyu ku q importance important benefit benefits application applications use uses cases case zaroori zaruri zrori zroori"
     " faida faide fayda fayde istemal useful compare difference between versus vs works work"
 ).split())
+RELEASE_FILLER = {"bhai", "bahi", "new", "naya", "naye", "introduced", "features", "feature", "aye", "aaye", "changed", "changes"}
+RELEASE_QUERY = re.compile(r"\b(?:features?|changed|changes|what(?:'s| is) new|release notes)\b", re.I)
 
 
 @dataclass(frozen=True)
@@ -71,12 +73,16 @@ def public_question(job):
     if len(subject) > 180 or "\n" in subject or PRIVATE_OR_TASK.search(subject):
         return None
     words = public_terms(subject) if previous else words
+    if RELEASE_QUERY.search(subject) and any(re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){0,2}", word) for word in words):
+        words = tuple(word for word in words if word not in RELEASE_FILLER)
     if not 1 <= len(words) <= 8 or not any(word.isalpha() for word in words) or any(len(word) > 32 for word in words):
         return None
     roman = language_is_roman(message) or bool(re.search(r"\b(?:kyu|ku|q|zrori|zroori|zaruri|zaroori)\b", message, re.I))
     roman = roman or bool(previous and language_is_roman(subject))
     fresh = bool(NEWS_REQUEST.search(subject) or needs_freshness(subject))
-    intent = "applications" if APPLICATIONS.search(message if not detail else subject) else "background"
+    intent = "release" if RELEASE_QUERY.search(subject) else (
+        "applications" if APPLICATIONS.search(message if not detail else subject) else "background"
+    )
     return SearchQuery(words, intent, roman, detail, fresh)
 
 
@@ -145,7 +151,11 @@ def brave_passages(words, intent, fresh, cache_bucket):
     key = os.environ.get("ASTER_BRAVE_API_KEY", "").strip()
     if not key:
         return []
-    query = " ".join(words) + (" applications and benefits" if intent == "applications" else "")
+    query = " ".join(words)
+    if intent == "applications":
+        query += " applications and benefits"
+    elif intent == "release":
+        query += " official release notes new features"
     params = {"q": query, "maximum_number_of_urls": 4, "maximum_number_of_tokens": 1536,
               "context_threshold_mode": "balanced", "operators": "false"}
     if fresh:
@@ -259,6 +269,28 @@ def compose(query, passages):
     return CurrentAnswer(f"{title}\n\n" + "\n\n".join(sections), tuple(references))
 
 
+def related_sources(query, passages):
+    words = {stem(word) for word in query.words}
+    matches = []
+    for passage in passages:
+        title = {stem(word) for word in public_terms(passage.title)}
+        body = {stem(word) for word in public_terms(passage.text)}
+        overlap = len(words & (title | body))
+        if words & title and overlap >= max(2, (len(words) + 1) // 2):
+            matches.append((overlap, len(words & title), passage))
+    matches.sort(key=lambda item: item[:2], reverse=True)
+    references = {}
+    for _, _, passage in matches:
+        references.setdefault(passage.url, (f"{passage.aliases} · {passage.title}", passage.url, ""))
+        if len(references) >= 3:
+            break
+    if not references:
+        return None
+    text = ("Exact jawab verify nahi hua. Yeh relevant pages mile hain." if query.roman
+            else "I couldn't verify a direct answer. These pages are related to your question.")
+    return CurrentAnswer(text, tuple(references.values()))
+
+
 @lru_cache(maxsize=128)
 def news_items(words, cache_bucket):
     payload = fetch(NEWS, {"q": " ".join(words) + " when:14d", "hl": "en-US", "gl": "US", "ceid": "US:en"})
@@ -311,5 +343,8 @@ def live_answer(job):
         if news_words and not any(re.fullmatch(r"(?:19|20)\d{2}", word) for word in news_words):
             if news := provider_result(news_answer, news_words, search.roman):
                 return news
-        return compose(search, retrieve(search))
-    return compose(search, retrieve(search)) or compose(search, provider_result(local_passages, search.words) or [])
+        passages = retrieve(search)
+        return compose(search, passages) or related_sources(search, passages)
+    passages = retrieve(search)
+    return (compose(search, passages) or compose(search, provider_result(local_passages, search.words) or [])
+            or related_sources(search, passages))
