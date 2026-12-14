@@ -1,0 +1,13 @@
+{"message":"What is machine learning?","response":"Machine learning uses data to train a model to make predictions or decisions."}
+{"message":"Machine Learning kia ha?","response":"Machine learning mein model data se patterns seekhta hai aur naye examples par prediction karta hai."}
+{"message":"Deep learning kya hai?","response":"Deep learning mein kai layers wali neural networks data se features aur patterns seekhti hain."}
+{"message":"What is a neural network?","response":"A neural network is a model built from connected layers. Training adjusts its weights to reduce prediction errors."}
+{"message":"What is supervised learning?","response":"Supervised learning trains a model using examples paired with their desired outputs."}
+{"message":"What is 2 + 2?","response":"4"}
+{"message":"What is 3 + 4?","response":"7"}
+{"message":"Who are you?","response":"I am Aster AI, a small local language model."}
+{"message":"Hello","response":"Hello! How can I help?"}
+{"message":"Translate this into English:\n\nKal shaam chai pe milte hain","response":"Let's meet for tea tomorrow evening."}
+{"message":"Fix my English: She dont know where he go yesterday.","response":"She doesn't know where he went yesterday."}
+{"message":"Make this sound professional: send me the file today","response":"Could you please send me the file today?"}
+{"message":"Deep learning ka roadmap batao","response":"Pehle Python aur basic math seekho. Phir neural networks samjho, PyTorch mein models train karo, aur ek real project evaluate karo."}

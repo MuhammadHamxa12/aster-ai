@@ -1,11 +1,56 @@
 # Aster AI Workspace
 
-Ask questions about concepts, programming, math, planning, or writing in the
-same chat box. Aster AI also translates and edits text when asked. Short follow-ups
-can refer to recent messages. The
-workspace stores conversations in Django. The model reads up to three recent
-completed turns within a 4,000-character history budget. New Chat starts a
-separate draft. Reloading a saved chat restores its messages.
+The workspace stores chats in Django. New Chat starts a separate draft and
+reloading a saved chat restores its messages. The default Aster Scratch model
+is a small CPU experiment with a 320-token context and limited answer quality.
+It includes recent turns and source text when they fit its context window.
+
+## Train Aster from scratch
+
+Aster Scratch starts with random weights and learns token embeddings, causal
+self-attention, a feed-forward layer, residual connections, and an output
+projection. It encodes text as UTF-8 bytes and uses next-token cross-entropy,
+manual backpropagation, and Adam. Pretraining uses Wikipedia passages from
+[SQuAD 1.1](https://rajpurkar.github.io/SQuAD-explorer/) (CC BY-SA 4.0).
+Supervised instruction training uses human-written SQuAD questions, the repo's
+reviewed writing examples, and optionally a local snapshot of official software
+releases. Reference answers are excluded from the prompt loss. Article and
+release categories are split before sampling. The trainer selects each phase's
+checkpoint on its validation split and evaluates the final model on held-out prompts.
+
+From the repository root in PowerShell, after installing `requirements.txt`
+and running `manage.py migrate`:
+
+```powershell
+New-Item -ItemType Directory -Path ml/translation/artifacts -Force
+Invoke-WebRequest -Uri 'https://rajpurkar.github.io/SQuAD-explorer/dataset/dev-v1.1.json' -OutFile ml/translation/artifacts/squad-dev-v1.1.json
+$env:OPENBLAS_NUM_THREADS = '1'
+.\.venv\Scripts\python.exe -m ml.translation.train_scratch
+.\.venv\Scripts\python.exe manage.py runworkspace
+```
+
+Skip the download if the SQuAD file already exists. To include the verified
+release dataset, pass `--releases ml/translation/artifacts/releases/history.json`
+to the trainer if that snapshot is present. By default, training writes
+`weights.npz` and `report.json` under `ml/translation/artifacts/aster-scratch/`.
+For another run, use `--output` with a new directory and set
+`ASTER_MODEL_CHECKPOINT` to its `weights.npz` file before starting the workspace.
+Reports include source checksums, split sizes, losses, and held-out exact matches.
+Ollama, pretrained weights, and accounts are optional for the workspace and play
+no role in training or serving Aster Scratch.
+
+Open `http://127.0.0.1:8000/translate/`. Treat responses as experimental.
+The model can produce incorrect or fragmentary answers, especially on unseen
+or multilingual prompts. Generation rejects incomplete, repetitive, or
+low-confidence output. The confidence check does not validate facts.
+Current release questions can still use the existing
+source lookup when a verified source is available. A release snapshot covers a
+subset of software records and does not constitute comprehensive 2026 knowledge.
+
+The CPU reference run trained 86,917 parameters. Its pretraining validation
+loss moved from 5.5635 to 2.5392. The final checkpoint produced zero exact
+matches on 9 held-out writing prompts, 64 SQuAD questions, and 87 release
+questions. This run verifies the end-to-end training and serving path.
 
 ## Workspace and chat history
 
@@ -42,9 +87,9 @@ split into 33 training, 7 validation, and 8 test groups before creating training
 pairs. On this local split, 7,460 training questions yielded 81,106
 positive–negative comparisons. On 1,655 held-out questions, top-1 passage
 accuracy increased from 85.44% to 87.85% and MRR@12 from 0.9014 to 0.9168.
-These metrics score retrieval of the answer-bearing passage. The live Qwen
-generator currently uses its pretrained checkpoint. Custom Qwen fine-tuning
-uses the separate CUDA workflow below.
+These metrics score retrieval of the answer-bearing passage. The optional Qwen
+generator uses its pretrained checkpoint unless you supply a custom adapter
+from the separate CUDA workflow below.
 [SQuAD dataset and license](https://rajpurkar.github.io/SQuAD-explorer/)
 
 From PowerShell in the project root, you can reproduce the run.
@@ -112,6 +157,8 @@ For editing, try `Fix my English: She dont know where he go yesterday.` or
 
 ## Windows par app chalana
 
+These instructions apply when selecting the optional pretrained Ollama backend.
+
 1. Install [Ollama for Windows](https://ollama.com/download/windows) and start it.
    The first model pull downloads about 2.5 GB. See the [Qwen3 Ollama tags](https://ollama.com/library/qwen3/tags).
 2. Open PowerShell in the project root and run the following. The web app uses
@@ -119,6 +166,7 @@ For editing, try `Fix my English: She dont know where he go yesterday.` or
    [project setup](../../README.md) to create it.
 
    ```powershell
+   $env:TRANSLATION_BACKEND = 'ollama'
    ollama pull qwen3:4b-instruct-2507-q4_K_M
    .\.venv\Scripts\python.exe manage.py runworkspace
    ```
@@ -147,8 +195,8 @@ default loopback URL the text is processed on the same machine. A remote
 
 ## Model kaunsa use hua
 
-The starting checkpoint is `Qwen/Qwen3-4B-Instruct-2507`, a multilingual
-instruction-tuned model under Apache 2.0. The default app serves the 4-bit
+The optional Qwen backend uses `Qwen/Qwen3-4B-Instruct-2507`, a multilingual
+instruction-tuned model under Apache 2.0. Ollama serves the 4-bit
 Q4_K_M GGUF build of that checkpoint through Ollama. The fine-tuning scripts
 load the original checkpoint through Transformers and quantize it in NF4 during
 training. Serving and training use the same prompt builder. It extracts the
@@ -160,7 +208,7 @@ Urdu test phrases. Include these cases when evaluating an adapted model.
 [Qwen model card](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507)
 
 The included train, validation, and test files contain 17, 8, and 9 examples
-for testing the workflow. The live app uses the pretrained Qwen checkpoint.
+for testing the workflow. The optional Ollama backend serves the pretrained checkpoint.
 Qwen adapter training requires a CUDA machine with a reviewed corpus. A small
 Transformer was trained locally on the example files as described below.
 

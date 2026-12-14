@@ -34,24 +34,24 @@ def softmax(values):
 
 
 class CharacterTransformer:
-    def __init__(self, vocabulary_size, context_length, rng):
+    def __init__(self, vocabulary_size, context_length, rng, *, width=WIDTH):
         def weight(rows, columns):
             return (rng.standard_normal((rows, columns), dtype=np.float32) / np.sqrt(rows)).astype(np.float32)
 
         self.weights = {
-            "embedding": weight(vocabulary_size, WIDTH),
-            "position": weight(context_length, WIDTH) * 0.2,
-            "query": weight(WIDTH, WIDTH),
-            "key": weight(WIDTH, WIDTH),
-            "value": weight(WIDTH, WIDTH),
-            "attention": weight(WIDTH, WIDTH),
-            "expand": weight(WIDTH, WIDTH * 2),
-            "project": weight(WIDTH * 2, WIDTH),
-            "output": weight(WIDTH, vocabulary_size),
+            "embedding": weight(vocabulary_size, width),
+            "position": weight(context_length, width) * 0.2,
+            "query": weight(width, width),
+            "key": weight(width, width),
+            "value": weight(width, width),
+            "attention": weight(width, width),
+            "expand": weight(width, width * 2),
+            "project": weight(width * 2, width),
+            "output": weight(width, vocabulary_size),
             "bias": np.zeros(vocabulary_size, dtype=np.float32),
         }
         self.causal = np.tril(np.ones((context_length, context_length), dtype=bool))
-        self.scale = np.float32(WIDTH ** -0.5)
+        self.scale = np.float32(width ** -0.5)
 
     def forward(self, tokens):
         w = self.weights
@@ -110,7 +110,7 @@ class CharacterTransformer:
         return gradient
 
 
-def train(model, rows, epochs, rng):
+def train(model, rows, epochs, rng, *, learning_rate=0.003, progress=None):
     first = {name: np.zeros_like(weight) for name, weight in model.weights.items()}
     second = {name: np.zeros_like(weight) for name, weight in model.weights.items()}
     best_loss = float("inf")
@@ -124,13 +124,15 @@ def train(model, rows, epochs, rng):
                 gradient = gradients[name]
                 first[name] = 0.9 * first[name] + 0.1 * gradient
                 second[name] = 0.999 * second[name] + 0.001 * gradient ** 2
-                weight -= 0.003 * (first[name] / (1 - 0.9 ** step)) / (
+                weight -= learning_rate * (first[name] / (1 - 0.9 ** step)) / (
                     np.sqrt(second[name] / (1 - 0.999 ** step)) + 1e-8
                 )
         validation = average_loss(model, rows["validation"])
         metrics.append({
             "epoch": epoch, "train_loss": average_loss(model, rows["train"]), "validation_loss": validation,
         })
+        if progress:
+            progress(metrics[-1])
         if validation < best_loss:
             best_loss = validation
             best_weights = {name: weight.copy() for name, weight in model.weights.items()}
