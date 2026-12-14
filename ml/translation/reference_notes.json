@@ -20,6 +20,8 @@
     "url": "https://www.ibm.com/think/topics/deep-learning",
     "aliases": "deep learning layers neural networks vision",
     "definition_terms": ["deep learning"],
+    "applications": ["Multilayer networks learn features from raw images, audio, and text. That helps when hand-written rules or features are difficult to design.", "Image recognition, speech recognition, and language generation are examples. Training and deployment need enough data and compute to justify the benefit."],
+    "roman_applications": ["Deep learning tab zaroori hoti hai jab images, audio ya text mein patterns itne complex hon ke unke rules manually likhna mushkil ho. Neural network ki layers training data se features seekhti hain.", "Misal ke taur par, model image mein objects pehchan sakta hai, speech ko text mein badal sakta hai, ya language generate kar sakta hai. Chhote aur structured data ke liye pehle simple ML baseline test karna behtar hota hai."],
     "roman_urdu": "Deep learning, machine learning ki aik branch hai. Is mein kai layers wala neural network data se patterns seekhta hai. Misal ke taur par, photo pehchanne wala model pehle edges aur shapes jaise features seekh sakta hai, phir un se billi ya kutte ko pehchan sakta hai.",
     "text": "Deep learning is a branch of machine learning that uses neural networks with many layers. During training, the network adjusts its weights and learns representations of the input. For example, an image model can combine simpler visual features to recognize objects."
   },

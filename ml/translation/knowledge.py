@@ -67,6 +67,8 @@ class Passage:
     aliases: str = ""
     definition_terms: tuple[str, ...] = ()
     roman_urdu: str = ""
+    applications: tuple[str, ...] = ()
+    roman_applications: tuple[str, ...] = ()
 
 
 @lru_cache(maxsize=1)

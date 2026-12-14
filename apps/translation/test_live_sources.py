@@ -7,7 +7,7 @@ from uuid import uuid4
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
-from ml.translation.live_sources import live_answer, news_items, wiki_articles
+from ml.translation.live_sources import brave_passages, live_answer, mdn_passages, news_items, public_question, wiki_articles
 from ml.translation.prompt import WritingRequest
 from ml.translation.runtime import ScratchNoAnswer, ScratchRuntime
 
@@ -16,10 +16,10 @@ from .test_scratch import FOUNDATIONS_PROMPT
 
 class PublicSourceTests(SimpleTestCase):
     def setUp(self):
-        for cache in (wiki_articles, news_items):
+        for cache in (wiki_articles, news_items, mdn_passages, brave_passages):
             cache.cache_clear()
             self.addCleanup(cache.cache_clear)
-        env = patch.dict("os.environ", {"ASTER_LIVE_SOURCES": "1"})
+        env = patch.dict("os.environ", {"ASTER_LIVE_SOURCES": "1", "ASTER_BRAVE_API_KEY": ""})
         env.start()
         self.addCleanup(env.stop)
 
@@ -58,8 +58,66 @@ class PublicSourceTests(SimpleTestCase):
         with patch.dict("os.environ", {"ASTER_LIVE_SOURCES": "0"}):
             self.assertIsNone(live_answer(WritingRequest("What is photosynthesis?")))
         fetch.assert_not_called()
-        self.assertIsNone(live_answer(WritingRequest("What is photosynthesis?")))
+        with patch("ml.translation.live_sources.local_passages", return_value=[]):
+            self.assertIsNone(live_answer(WritingRequest("What is photosynthesis?")))
         fetch.assert_called_once()
+
+    @patch("ml.translation.live_sources.fetch")
+    def test_roman_urdu_why_question_extracts_topic_and_answers_uses(self, fetch):
+        job = WritingRequest("deep learning ku zrori ha?")
+        query = public_question(job)
+        self.assertEqual(query.words, ("deep", "learning"))
+        self.assertEqual(query.intent, "applications")
+        answer = live_answer(job)
+        self.assertIn("patterns", answer.text)
+        self.assertIn("speech", answer.text)
+        self.assertEqual(answer.references[0][1], "https://www.ibm.com/think/topics/deep-learning")
+        fetch.assert_not_called()
+
+    @patch("ml.translation.live_sources.fetch")
+    def test_why_lookup_keeps_primary_topic_ahead_of_incidental_mentions(self, fetch):
+        fetch.return_value = json.dumps({"query": {"pages": [
+            {"pageid": 1, "title": "Ramsar Convention", "extract": "The treaty is used to protect wetlands."},
+            {"pageid": 2, "title": "Wetland", "extract": "Wetlands provide habitats. They also help remove pollutants from water."},
+        ]}}).encode()
+        answer = live_answer(WritingRequest("Why are wetlands important?"))
+        self.assertIn("provide habitats", answer.text)
+        self.assertEqual(answer.references[0][1], "https://en.wikipedia.org/?curid=2")
+        self.assertEqual(fetch.call_args.args[1]["exintro"], 1)
+
+    @patch("ml.translation.live_sources.fetch")
+    def test_technical_answers_retrieve_mdn_even_if_wikipedia_is_down(self, fetch):
+        def response(endpoint, params):
+            if endpoint.startswith("https://en.wikipedia.org"):
+                raise TimeoutError()
+            return json.dumps({"documents": [{
+                "mdn_url": "/en-US/docs/Web/CSS/Guides/Box_alignment/In_grid_layout",
+                "title": "Box alignment in grid layout",
+                "summary": "CSS grid alignment controls how items are positioned inside their grid areas.",
+            }]}).encode()
+
+        fetch.side_effect = response
+        answer = live_answer(WritingRequest("How does CSS grid alignment work?"))
+        self.assertIn("positioned", answer.text)
+        self.assertTrue(answer.references[0][1].startswith("https://developer.mozilla.org/"))
+        self.assertEqual(fetch.call_count, 2)
+
+    @patch("ml.translation.live_sources.fetch")
+    def test_arbitrary_web_passages_are_ranked_and_linked_when_configured(self, fetch):
+        def response(endpoint, params, headers=None):
+            if endpoint.startswith("https://en.wikipedia.org"):
+                return b'{"query":{"pages":[]}}'
+            self.assertEqual(headers["X-Subscription-Token"], "test-key")
+            return json.dumps({"grounding": {"generic": [
+                {"title": "Football", "url": "https://example.test/football", "snippets": ["Football is a sport."]},
+                {"title": "Plasma propulsion", "url": "https://example.test/plasma", "snippets": ["Plasma propulsion accelerates an ionized gas to produce thrust."]},
+            ]}}).encode()
+
+        fetch.side_effect = response
+        with patch.dict("os.environ", {"ASTER_BRAVE_API_KEY": "test-key"}):
+            answer = live_answer(WritingRequest("What is plasma propulsion?"))
+        self.assertIn("produce thrust", answer.text)
+        self.assertEqual(answer.references[0][1], "https://example.test/plasma")
 
 
 class LiveWorkspaceTests(TestCase):
