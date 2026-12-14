@@ -74,9 +74,15 @@ claiming the pages verify a direct answer.
 For broader web coverage, configure `ASTER_BRAVE_API_KEY` as a server-side
 environment variable. The optional Brave LLM Context provider returns passages
 from a general web index and uses a freshness filter for current questions.
-The keyed provider is optional. The workspace runs without it. When several
-providers are eligible, requests share a bounded lookup window and cached
-responses. The app ranks passage matches and composes a cited extractive answer.
+The default workspace also searches the [public Mwmbl web index](https://developer.mwmbl.org/)
+without credentials. Set `ASTER_GENERAL_WEB=0` to disable it or use an optional
+`ASTER_MWMBL_API_KEY` for identified access. Anonymous access has an IP-based
+request quota, and the workspace limits uncached anonymous lookups to about one
+per second. When several providers are eligible, requests share a bounded
+lookup window and cached responses. The app ranks passage matches and composes
+a cited extractive answer. Explicit year questions can retrieve dated reporting
+from that year. Undated results can surface as related links and do not establish
+that an answer is current.
 Reviewed explanations are available for selected topics. General source extracts
 can be in English when the question is in Roman Urdu. Wikipedia extracts link
 to the article and follow [Wikipedia's text licensing terms](https://en.wikipedia.org/wiki/Wikipedia:Copyrights).
