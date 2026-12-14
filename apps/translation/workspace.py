@@ -13,14 +13,21 @@ from django.utils.dateparse import parse_datetime
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from ml.translation.knowledge import ground_question
+from ml.translation.knowledge import definition_answer, ground_question
 from ml.translation.freshness import current_answer
 from ml.translation.prompt import MAX_HISTORY_LENGTH, MAX_HISTORY_TURNS, WritingRequest
-from ml.translation.runtime import ModelError, checked_output, default_runtime
+from ml.translation.runtime import ModelError, ScratchRuntime, checked_output, default_runtime
 
 from .models import Conversation, Project, Turn
 
 PAGE_SIZE = 30
+
+
+def verified_answer(job, runtime):
+    answer = current_answer(job)
+    if answer is None and isinstance(runtime, ScratchRuntime):
+        return definition_answer(job)
+    return answer
 
 
 def owner_key(request):
@@ -273,7 +280,7 @@ def stream_turn(runtime, job, chat, turn):
     finished = False
     try:
         yield frame("started", chat=chat_json(chat), turn=turn_json(turn))
-        verified = current_answer(job)
+        verified = verified_answer(job, runtime)
         if verified:
             final = store_reply(turn, verified.text, references=verified.references)
             finished = True
@@ -335,7 +342,7 @@ def reply(request, chat_id):
     if generate:
         try:
             job = chat_request(chat, turn)
-            verified = current_answer(job)
+            verified = verified_answer(job, runtime)
             if verified:
                 turn = store_reply(turn, verified.text, references=verified.references)
             else:
