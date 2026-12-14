@@ -133,8 +133,10 @@ under `ml/translation/artifacts/runtime`, run `manage.py runworkspace` directly.
 It reuses an Ollama server already listening on the default local endpoint, or
 starts the portable installation when available. It checks the configured
 model before starting Django. For a custom `TRANSLATION_OLLAMA_URL`, start
-that Ollama server separately. After restoring the model, select **Retry reply**
-on the failed chat turn to reuse the original message.
+that Ollama server separately. If the default local connection is refused
+while the workspace is running, Aster AI checks the model and reconnects to
+Ollama before sending the request again. Use **Retry reply** to resend an
+earlier failed turn with its original message.
 
 The web page sends the instruction and recent turns to Django. Django validates
 them, prepares the prompt and sends it to
