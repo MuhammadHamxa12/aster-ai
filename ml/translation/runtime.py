@@ -214,7 +214,7 @@ class ScratchRuntime:
             raise ModelError(str(exc), 422) from exc
         answer = generate(model, tokens)
         if not answer:
-            raise ModelError("The experimental Aster model could not complete a confident reply. Try a shorter, simpler prompt.", 422)
+            raise ModelError("Aster Scratch does not have a reliable answer for this question yet.", 422)
         return answer
 
 

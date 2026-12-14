@@ -1,11 +1,14 @@
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
+from uuid import uuid4
 
 import numpy as np
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
+from ml.translation.knowledge import definition_answer
+from ml.translation.prompt import WritingRequest
 from ml.translation.runtime import ModelError, ScratchRuntime, default_runtime
 from ml.translation.scratch_model import (
     ASSISTANT, CONTEXT, END, FORMAT_VERSION, VOCABULARY, WIDTH, CharacterTransformer, byte_tokens,
@@ -44,3 +47,48 @@ class ScratchTests(SimpleTestCase):
             runtime = ScratchRuntime(Path(directory) / "absent.npz")
             with self.assertRaisesMessage(ModelError, "ml.translation.train_scratch"):
                 runtime.prepare()
+
+    def test_definition_lookup_leaves_other_requests_to_the_model(self):
+        for message in (
+            "translate deep learning into French", "deep learning ka latest roadmap batao",
+            "compare deep learning with machine learning", "Does deep learning require a GPU?",
+        ):
+            with self.subTest(message=message):
+                self.assertIsNone(definition_answer(WritingRequest(message)))
+
+    def test_definition_endpoint_returns_sourced_answers_in_requested_language(self):
+        runtime = ScratchRuntime()
+        with patch("apps.translation.views.default_runtime", return_value=runtime), patch.object(
+            runtime, "translate", side_effect=AssertionError("A reviewed definition can be answered directly"),
+        ):
+            for message, opening in (
+                ("deep learnign kia ha", "Deep learning, machine learning ki"),
+                ("What is deep learning?", "Deep learning is a branch"),
+                ("deep learning kya hoti hai?", "Deep learning, machine learning ki"),
+            ):
+                with self.subTest(message=message):
+                    response = self.client.post(reverse("translation:translate"), {"message": message},
+                                                content_type="application/json")
+                    self.assertEqual(response.status_code, 200)
+                    self.assertTrue(response.json()["answer"].startswith(opening))
+                    self.assertEqual(response.json()["sources"][0]["url"], "https://www.ibm.com/think/topics/deep-learning")
+
+
+class ScratchRetryTests(TestCase):
+    def test_retry_resolves_previously_failed_definition_in_the_same_turn(self):
+        runtime = ScratchRuntime()
+        chat = self.client.post(reverse("translation:chats"), {}, content_type="application/json").json()["chat"]
+        reply = reverse("translation:reply", args=[chat["id"]])
+        payload = {"message": "deep learnign kia ha", "request_id": str(uuid4())}
+        with patch("apps.translation.workspace.default_runtime", return_value=runtime), patch.object(
+            runtime, "translate", side_effect=ModelError("Aster Scratch had no answer.", 422),
+        ) as generate:
+            with patch("apps.translation.workspace.definition_answer", return_value=None):
+                failed = self.client.post(reply, payload, content_type="application/json").json()["turn"]
+            recovered = self.client.post(reply, {**payload, "retry": True}, content_type="application/json").json()["turn"]
+        self.assertEqual(failed["state"], "failed")
+        self.assertEqual(recovered["id"], failed["id"])
+        self.assertEqual(recovered["state"], "complete")
+        self.assertIn("layers", recovered["answer"])
+        self.assertEqual(recovered["sources"][0]["url"], "https://www.ibm.com/think/topics/deep-learning")
+        generate.assert_called_once()

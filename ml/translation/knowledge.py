@@ -7,11 +7,12 @@ import os
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
+from difflib import SequenceMatcher
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote
 
-from .freshness import HISTORY, needs_freshness
+from .freshness import CurrentAnswer, HISTORY, needs_freshness
 
 ARTIFACTS = Path(__file__).parent / "artifacts"
 RANKER = ARTIFACTS / "knowledge" / "ranker.json"
@@ -31,6 +32,8 @@ STOP = set(
 )
 
 VERSION_QUERY = re.compile(r"\bv?\d+(?:\.\d+){1,3}\b", re.I)
+DEFINITION_PREFIX = re.compile(r"^(?:what (?:is|are) (?:a |an |the )?|define |explain |describe |tell me about )")
+DEFINITION_SUFFIX = re.compile(r" (?:kia|kya|kiya)(?: (?:ha|hai|hain|he|hota hai|hoti hai))?$")
 
 
 @dataclass(frozen=True)
@@ -39,6 +42,43 @@ class Passage:
     text: str
     url: str
     aliases: str = ""
+    definition_terms: tuple[str, ...] = ()
+    roman_urdu: str = ""
+
+
+@lru_cache(maxsize=1)
+def reference_notes():
+    return [Passage(**row) for row in json.loads(NOTES.read_text(encoding="utf-8"))]
+
+
+def definition_answer(job):
+    if job.explicit_translation() or len(job.text) > 120 or "\n" in job.text:
+        return None
+    subject = " ".join(WORD.findall(job.text.casefold()))
+    subject = DEFINITION_PREFIX.sub("", subject)
+    subject, roman = DEFINITION_SUFFIX.subn("", subject)
+    words = subject.split()
+    matches = [
+        note for note in reference_notes()
+        if any(definition_matches(words, term.split()) for term in note.definition_terms)
+    ]
+    if len(matches) == 1:
+        note = matches[0]
+        answer = note.roman_urdu if roman and note.roman_urdu else note.text
+        return CurrentAnswer(answer, ((note.title, note.url, note.text),))
+    return None
+
+
+def definition_matches(words, term):
+    if len(words) != len(term):
+        return False
+    differences = [(word, expected) for word, expected in zip(words, term) if word != expected]
+    if not differences:
+        return True
+    if len(differences) != 1:
+        return False
+    word, expected = differences[0]
+    return len(expected) >= 6 and SequenceMatcher(None, word, expected).ratio() >= 0.87
 
 
 def terms(text):
@@ -148,7 +188,7 @@ class PassageIndex:
 def load_knowledge():
     corpus = Path(os.environ.get("TARJUMA_KNOWLEDGE_CORPUS", CORPUS))
     model = Path(os.environ.get("TARJUMA_KNOWLEDGE_RANKER", RANKER))
-    passages = [Passage(**row) for row in json.loads(NOTES.read_text(encoding="utf-8"))]
+    passages = list(reference_notes())
     if corpus.is_file():
         try:
             passages.extend(squad_examples(squad_articles(corpus))[0])

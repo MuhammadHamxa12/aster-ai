@@ -4,10 +4,9 @@ from django.http import JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_GET, require_POST
 
-from ml.translation.freshness import current_answer
 from ml.translation.prompt import MAX_TEXT_LENGTH, TranslationRequest, WritingRequest
 from ml.translation.runtime import ModelError, default_runtime
-from .workspace import owner_key
+from .workspace import owner_key, verified_answer
 
 
 @require_GET
@@ -39,7 +38,7 @@ def translate(request):
         return JsonResponse({"error": str(exc)}, status=400)
 
     runtime = default_runtime()
-    if chat_request and (verified := current_answer(job)):
+    if chat_request and (verified := verified_answer(job, runtime)):
         return JsonResponse({
             "answer": verified.text, "model": runtime.label,
             "sources": [{"title": title, "url": url} for title, url, _ in verified.references],

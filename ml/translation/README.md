@@ -46,6 +46,9 @@ low-confidence output. The confidence check does not validate facts.
 Current release questions can still use the existing
 source lookup when a verified source is available. A release snapshot covers a
 subset of software records and does not constitute comprehensive 2026 knowledge.
+For supported definition questions, Scratch can return a reviewed English or
+Roman Urdu explanation with its source. The local topic matcher tolerates a
+small typo in the subject. Definitions use the reference notes directly.
 
 The CPU reference run trained 86,917 parameters. Its pretraining validation
 loss moved from 5.5635 to 2.5392. The final checkpoint produced zero exact
