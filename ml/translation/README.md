@@ -52,11 +52,37 @@ small typo in the subject. Definitions use the reference notes directly.
 Scratch also serves a reviewed deep learning roadmap in English or Roman Urdu,
 with links to the relevant learning resources. Roadmap sections come from local
 study notes and can cover a short follow-up after a deep learning question.
+Requests for foundations examples and formulas can show individual reviewed
+topics or expand the foundations section of the roadmap.
 
 The CPU reference run trained 86,917 parameters. Its pretraining validation
 loss moved from 5.5635 to 2.5392. The final checkpoint produced zero exact
 matches on 9 held-out writing prompts, 64 SQuAD questions, and 87 release
 questions. This run verifies the end-to-end training and serving path.
+
+### Train and compare a new checkpoint
+
+Use `--reviewed` with JSONL containing reviewed `message` and `response` fields,
+and optional `history`. The trainer reads the files you pass. It rejects
+duplicate prompts and leaves the active checkpoint alone. Add `--from-checkpoint`
+to resume our own weights. `--context 1024` adds randomly initialized positional
+weights for the extended context and trains them with the rest of the model.
+Save each candidate to a new directory.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+.\.venv\Scripts\python.exe -m ml.translation.train_scratch `
+  --from-checkpoint ml/translation/artifacts/aster-scratch/weights.npz `
+  --context 1024 `
+  --reviewed ml/translation/examples/reviewed_foundations.jsonl `
+  --output ml/translation/artifacts/aster-scratch-context-1024
+```
+
+Each candidate report compares the same held-out questions against the parent.
+Review exact matches, unanswered questions, and nonmatching answers before
+changing `ASTER_MODEL_CHECKPOINT`. An unchanged score or an increase in
+nonmatching answers can leave the current model active. Saved conversations
+stay in the chat database until you explicitly provide reviewed training examples.
 
 ## Workspace and chat history
 
