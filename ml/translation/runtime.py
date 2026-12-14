@@ -19,6 +19,10 @@ class ModelError(Exception):
         self.status = status
 
 
+class ScratchNoAnswer(ModelError):
+    pass
+
+
 def checked_output(content, truncated=False):
     if truncated:
         raise ModelError("The reply exceeded the output limit. Try a shorter request.", 422)
@@ -211,10 +215,10 @@ class ScratchRuntime:
         try:
             tokens = prompt_tokens(job, len(model.weights["position"]) - REPLY_RESERVE)
         except ValueError as exc:
-            raise ModelError(str(exc), 422) from exc
+            raise ScratchNoAnswer(str(exc), 422) from exc
         answer = generate(model, tokens)
         if not answer:
-            raise ModelError("Aster Scratch does not have a reliable answer for this question yet.", 422)
+            raise ScratchNoAnswer("Aster Scratch does not have a reliable answer for this question yet.", 422)
         return answer
 
 

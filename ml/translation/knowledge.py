@@ -46,6 +46,12 @@ ROADMAP_OTHER_TASK = re.compile(
     r"^(?:please\s+)?(?:translate|convert|rewrite|summari[sz]e|compare|review|critique|write (?:a poem|a story|an email))\b", re.I,
 )
 LESSON_DETAIL = re.compile(r"\b(?:examples?|formulas?|formulae|misal|misaal)\b", re.I)
+DETAIL_FOLLOWUP = re.compile(
+    r"(?:please\s+)?(?:aur\s+|and\s+)?(?:"
+    r"(?:in|more)\s+(?:detail|details)|(?:detail|deatil|details)\s+(?:ma|mein|me|main)\s+(?:explain|batao|btao|samjhao)(?:\s+(?:kro|karo|sab|please))*|"
+    r"(?:explain|describe)\s+(?:it\s+|that\s+|everything\s+|this\s+)?(?:in\s+)?(?:more\s+)?detail|"
+    r"(?:tell|show)\s+me\s+more|elaborate)[.!?\s]*", re.I,
+)
 FOUNDATIONS_FOLLOWUP = re.compile(r"\b(?:foundations?|first (?:point|section)|pehl[aei] (?:point|section))\b", re.I)
 LESSON_FILLER = re.compile(
     r"\b(?:a|an|the|of|for|in|with|and|worked|show|give|me|explain|examples?|formulas?|formulae|"
@@ -78,24 +84,46 @@ def study_lessons():
     return json.loads(STUDY_LESSONS.read_text(encoding="utf-8"))
 
 
+def language_is_roman(text):
+    return bool(ROMAN_URDU.search(text) or re.search(r"\b(?:yai|yeh|sab|sath|saath|kxh|karo|kro|btao|samjhao|khabrein)\b", text, re.I))
+
+
+def detail_context(job):
+    return next((turn for turn in reversed(job.history) if not DETAIL_FOLLOWUP.fullmatch(turn[0].strip())), None)
+
+
 def lesson_answer(job):
-    text = job.text
-    if not LESSON_DETAIL.search(text) or ROADMAP_OTHER_TASK.match(text.strip()) or job.explicit_translation():
-        return None
     lesson = study_lessons()
-    words = " " + " ".join(WORD.findall(text.casefold())) + " "
-    topics = [topic for topic in lesson["topics"] if any(f" {term} " in words for term in topic["terms"])]
-    if len(topics) == 1:
-        subject = " ".join(LESSON_FILLER.sub("", words).split())
-        if subject not in topics[0]["terms"]:
+    detail = bool(DETAIL_FOLLOWUP.fullmatch(job.text.strip()))
+    if detail:
+        prefix = f"## {lesson['title']}\n"
+        previous = job.history[-1] if job.history else None
+        if previous and not previous[1].startswith(prefix):
+            previous = detail_context(job)
+        if not previous or not previous[1].startswith(prefix):
             return None
-    if not topics and FOUNDATIONS_FOLLOWUP.search(text) and job.history and DEEP_LEARNING.search(job.history[-1][0]):
-        topics = lesson["topics"]
+        text = previous[0]
+        headings = set(previous[1].splitlines())
+        topics = [topic for topic in lesson["topics"] if f"### {topic['title']}" in headings]
+    else:
+        text = job.text
+        if not LESSON_DETAIL.search(text) or ROADMAP_OTHER_TASK.match(text.strip()) or job.explicit_translation():
+            return None
+        words = " " + " ".join(WORD.findall(text.casefold())) + " "
+        topics = [topic for topic in lesson["topics"] if any(f" {term} " in words for term in topic["terms"])]
+        if len(topics) == 1:
+            subject = " ".join(LESSON_FILLER.sub("", words).split())
+            if subject not in topics[0]["terms"]:
+                return None
+        if not topics and FOUNDATIONS_FOLLOWUP.search(text) and job.history and DEEP_LEARNING.search(job.history[-1][0]):
+            topics = lesson["topics"]
     if not topics:
         return None
-    roman = ROMAN_URDU.search(text) or re.search(r"\b(?:yai|yeh|sab|sath|saath|kxh|karo|btao)\b", text, re.I)
+    roman = language_is_roman(job.text) or language_is_roman(text)
     language = "roman_urdu" if roman else "english"
     sections = [f"### {topic['title']}\n\n{topic[language]}" for topic in topics]
+    if detail:
+        sections = [f"{section}\n\n{topic['details'][language]}" for section, topic in zip(sections, topics)]
     references = tuple((title, url, "") for title, url in lesson["sources"])
     return CurrentAnswer(f"## {lesson['title']}\n\n" + "\n\n".join(sections), references)
 

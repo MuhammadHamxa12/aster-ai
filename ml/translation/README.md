@@ -55,6 +55,21 @@ study notes and can cover a short follow-up after a deep learning question.
 Requests for foundations examples and formulas can show individual reviewed
 topics or expand the foundations section of the roadmap.
 
+### Live public sources
+
+For eligible public factual questions, Aster Scratch can read a relevant
+Wikipedia extract. Time-sensitive questions can also show matching recent
+headlines with publication dates from Google News RSS. Supported software
+releases continue through their official registries. These are live lookups,
+so the returned text depends on source availability and coverage. An extract
+can appear in English even when the question is in Roman Urdu. Wikipedia
+extracts link to the article and follow [Wikipedia's text licensing terms](https://en.wikipedia.org/wiki/Wikipedia:Copyrights).
+
+Set `ASTER_LIVE_SOURCES=0` to disable Wikipedia and news lookups. Requests send
+extracted topic terms. Full conversation history and training examples stay
+local. If Scratch abstains or cannot fit a prompt
+and there is no source answer, the workspace asks for clarification in the chat.
+
 The CPU reference run trained 86,917 parameters. Its pretraining validation
 loss moved from 5.5635 to 2.5392. The final checkpoint produced zero exact
 matches on 9 held-out writing prompts, 64 SQuAD questions, and 87 release
