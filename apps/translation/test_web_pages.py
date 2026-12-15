@@ -2,7 +2,7 @@ from unittest.mock import patch
 
 from django.test import SimpleTestCase
 
-from ml.translation.live_sources import answer_from_pages, public_question
+from ml.translation.live_sources import answer_from_pages, candidate_pages, public_question, related_sources
 from ml.translation.knowledge import Passage
 from ml.translation.prompt import WritingRequest
 from ml.translation.web_pages import parse_page, public_host, resolve_public_ips
@@ -30,6 +30,27 @@ class SourcePageTests(SimpleTestCase):
         query = public_question(job)
         self.assertTrue(query.detail)
         self.assertEqual(query.words, ("retrieval", "augmented", "generation"))
+
+    def test_domain_context_does_not_pollute_lookup_or_link_selection(self):
+        query = public_question(WritingRequest("Bahi Ml ma knsi vector database use hoti"))
+        self.assertEqual(query.words, ("vector", "database"))
+        self.assertEqual(query.context, ("machine", "learning"))
+        self.assertEqual(query.intent, "list")
+        beaker = Passage("50 ml vector illustration", "A glass beaker.", "https://example.test/beaker")
+        database = Passage("Vector database", "Stores embeddings.", "https://example.test/database")
+        self.assertEqual(candidate_pages(query, [beaker, database]), [database])
+        self.assertEqual(related_sources(query, [beaker, database]).references[0][1], database.url)
+        self.assertIsNone(related_sources(query, [beaker]))
+
+    def test_context_split_generalizes_and_preserves_year_in_the_topic(self):
+        roman = public_question(WritingRequest("Statistics mein konsi probability distributions use hoti hain?"))
+        english = public_question(WritingRequest("Which queue systems are used in cloud computing?"))
+        dated = public_question(WritingRequest("2026 mein konsi renewable energy technologies hain?"))
+        self.assertEqual(roman.words, ("probability", "distributions"))
+        self.assertEqual(roman.context, ("statistics",))
+        self.assertEqual(english.words, ("queue", "systems"))
+        self.assertEqual(english.context, ("cloud", "computing"))
+        self.assertIn("2026", dated.words)
 
     @patch("ml.translation.web_pages.socket.getaddrinfo")
     def test_private_addresses_are_blocked_before_connecting(self, lookup):

@@ -46,13 +46,20 @@ SIDE_STORY = re.compile(r"\b(?:prize money|how much|odds|betting|ratings|commerc
 APPLICATIONS = re.compile(r"\b(?:why|kyun|kyu|ku|q|importance|important|benefits?|applications?|uses?|use cases?|zaroori|zaruri|zrori|zroori|fa[iy]d[ae]|istemal)\b", re.I)
 USAGE_CUES = re.compile(r"\b(?:used|uses|applications?|enables?|helps?|benefits?|advantages?|effective|allows?|valuable|recognition|improves?)\b", re.I)
 WEB_TOPIC = re.compile(r"\b(?:html|css|javascript|web api|dom|flexbox|css grid|fetch api|http headers?)\b", re.I)
-LIST_REQUEST = re.compile(r"\b(?:kns[ei]|kons[ei]|kauns[ei]|kouns[ei]|list(?: of)?|examples of|types of|what are some)\b", re.I)
+LIST_REQUEST = re.compile(r"\b(?:kns[ei]|kons[ei]|kauns[ei]|kouns[ei]|list(?: of)?|examples of|types of|what are some|which .+? (?:is|are) used)\b", re.I)
+CONTEXT_PREFIX = re.compile(
+    r"^(?:(?:bhai|bahi|bro|please)\s+)*(?P<area>[\w-]+(?:\s+[\w-]+){0,3}?)\s+(?:ma|mein|main|me)\s+"
+    r"(?=(?:kns[ei]|kons[ei]|kauns[ei]|kouns[ei]|kia|kya|kaise|kyun)\b)", re.I,
+)
+CONTEXT_SUFFIX = re.compile(r"\b(?:used|useful)\s+(?:in|for)\s+([\w-]+(?:\s+[\w-]+){0,4})[?!.]*$", re.I)
 DETAIL_REQUEST = re.compile(r"\b(?:detail(?:ed|s)?|deatil|in depth|step by step|tafseel)\b", re.I)
-LIST_SECTION = re.compile(r"\b(?:examples?|implementations?|types|categories|variants|components|technologies|sources|members)\b", re.I)
+LIST_SECTION = re.compile(r"\b(?:examples?|implementations?|types|categories|variants|components|technologies|sources|members|"
+                          r"families|classification|distributions|products|services)\b", re.I)
 DETAIL_SECTION = re.compile(r"\b(?:process|how .* works|stages?|steps?|architecture|workflow|components|applications?|examples?|limitations?)\b", re.I)
 LIST_LABELS = {"name", "product", "database", "example", "type", "license", "description", "item"}
 ACRONYM_EXPANSIONS = {"rag": ("retrieval", "augmented", "generation"), "llm": ("large", "language", "model"),
-                      "dbms": ("database", "management", "system"), "nlp": ("natural", "language", "processing")}
+                      "dbms": ("database", "management", "system"), "nlp": ("natural", "language", "processing"),
+                      "ml": ("machine", "learning"), "ai": ("artificial", "intelligence")}
 PRIVATE_OR_TASK = re.compile(
     r"@|https?://|\b(?:password|api key|private key|my account|my address|my phone|my file|my order|my name|my email)\b|"
     r"^\s*(?:please\s+)?(?:translate|convert|correct|fix|rewrite|draft|write|summari[sz]e)\b", re.I,
@@ -81,10 +88,24 @@ class SearchQuery:
     year: int | None = None
     recent: bool = False
     outcome: bool = False
+    context: tuple[str, ...] = ()
 
 
 def public_terms(text):
     return tuple(word.casefold() for word in WORD.findall(text) if word.casefold() not in FILLER)
+
+
+def split_topic_context(subject):
+    prefix = CONTEXT_PREFIX.match(subject)
+    if prefix:
+        area = public_terms(prefix["area"])
+        # A year or version belongs to the requested fact, even in a prefix.
+        if area and all(word.isalpha() or "-" in word for word in area):
+            return subject[prefix.end():], area
+    suffix = CONTEXT_SUFFIX.search(subject)
+    if suffix and LIST_REQUEST.search(subject):
+        return subject[:suffix.start()], public_terms(suffix[1])
+    return subject, ()
 
 
 def public_question(job):
@@ -98,7 +119,9 @@ def public_question(job):
         return None
     if len(subject) > 420:
         return None
-    words = public_terms(subject) if previous else words
+    topic, area = split_topic_context(subject)
+    words = public_terms(topic)
+    context = tuple(token for word in area for token in ACRONYM_EXPANSIONS.get(word, (word,)))
     explicitly_public = QUESTION.search(subject) or NEWS_REQUEST.search(subject)
     if not explicitly_public and (not 1 <= len(words) <= 6 or "\n" in subject
                                   or re.search(r"\b(?:i|you|my|our|mera|meri|mujhe)\b", subject, re.I)):
@@ -129,7 +152,7 @@ def public_question(job):
         words = ACRONYM_EXPANSIONS.get(words[0], words)
     if not words:
         return None
-    return SearchQuery(words, intent, roman, detail, fresh, year, recent, bool(OUTCOME_REQUEST.search(subject)))
+    return SearchQuery(words, intent, roman, detail, fresh, year, recent, bool(OUTCOME_REQUEST.search(subject)), context)
 
 
 def fetch(endpoint, params, headers=None):
@@ -285,11 +308,12 @@ def retrieve(query):
         providers.append((wiki_passages, (query.words, query.detail or query.intent == "applications")))
         if WEB_TOPIC.search(" ".join(query.words)):
             providers.append((mdn_passages, (query.words, time_bucket)))
+    scoped_words = tuple(dict.fromkeys((*query.words, *query.context)))[:14]
     if os.environ.get("ASTER_BRAVE_API_KEY", "").strip():
-        providers.append((brave_passages, (query.words, query.intent, query.fresh, time_bucket)))
+        providers.append((brave_passages, (scoped_words, query.intent, query.fresh, time_bucket)))
     if os.environ.get("ASTER_GENERAL_WEB", "1") == "1":
         year = query.year or (datetime.now(timezone.utc).year if query.fresh else None)
-        providers.append((mwmbl_passages, (query.words, query.intent, year, query.fresh, time_bucket)))
+        providers.append((mwmbl_passages, (scoped_words, query.intent, year, query.fresh, time_bucket)))
     if len(providers) == 1:
         provider, args = providers[0]
         result = provider_result(provider, *args)
@@ -321,6 +345,7 @@ def compose(query, passages):
     if not passages:
         return None
     words = {stem(word) for word in query.words}
+    context = {stem(word) for word in query.context}
     index = PassageIndex(passages)
     candidates = index.candidates(" ".join(query.words), limit=24)
     ranked = []
@@ -328,12 +353,13 @@ def compose(query, passages):
         passage = passages[position]
         title_words = {stem(word) for word in public_terms(passage.title)}
         body_words = {stem(word) for word in public_terms(passage.text)}
-        if not words <= title_words | body_words or not (words & title_words or words <= body_words):
+        if not words <= title_words | body_words or len(words & body_words) < max(1, (len(words) + 1) // 2):
             continue
         if len(words) == 1 and len(title_words) > 2 and passage.aliases == "Wikipedia":
             continue
         usage = bool(USAGE_CUES.search(passage.text))
         score = 2 * features[1] + features[2] + features[3] + (3 if words == title_words else 0)
+        score += 0.4 * len(context & (title_words | body_words)) / max(1, len(context))
         if query.intent == "applications" and usage:
             score += 2
         ranked.append((score, -order, passage, usage))
@@ -365,14 +391,20 @@ def compose(query, passages):
 
 
 def related_sources(query, passages):
-    words = {stem(word) for word in query.words}
+    topic = tuple(stem(word) for word in query.words if not YEAR.fullmatch(word))
+    words = set(topic)
+    if not words:
+        return None
     matches = []
     for passage in passages:
         title = {stem(word) for word in public_terms(passage.title)}
-        body = {stem(word) for word in public_terms(passage.text)}
+        body_tokens = tuple(stem(word) for word in public_terms(passage.text))
+        body = set(body_tokens)
+        title_matches = len(words & title)
         overlap = len(words & (title | body))
-        if words & title and overlap >= max(2, (len(words) + 1) // 2):
-            matches.append((overlap, len(words & title), passage))
+        phrase = any(body_tokens[start:start + len(topic)] == topic for start in range(len(body_tokens)))
+        if words <= title or (title_matches >= 2 and overlap >= (2 * len(words) + 2) // 3) or (title_matches and phrase):
+            matches.append((overlap, title_matches, passage))
     matches.sort(key=lambda item: item[:2], reverse=True)
     references = {}
     for _, _, passage in matches:
@@ -403,14 +435,18 @@ def load_page(passage, bucket):
 
 def candidate_pages(query, passages):
     words = {stem(word) for word in query.words if not YEAR.fullmatch(word)}
+    context = {stem(word) for word in query.context}
     selected = {}
     for passage in passages:
         title = {stem(word) for word in public_terms(passage.title)}
         body = {stem(word) for word in public_terms(passage.text)}
         overlap = len(words & (title | body))
-        if not words & title or overlap < max(1, (len(words) + 1) // 2):
+        title_matches = len(words & title)
+        if not title_matches or overlap < max(1, (2 * len(words) + 2) // 3):
             continue
-        score = (words <= title, len(words & title), overlap, passage.aliases == "Wikipedia")
+        if len(words) <= 3 and not words <= title | body:
+            continue
+        score = (words <= title, title_matches, overlap, len(context & (title | body)), passage.aliases == "Wikipedia")
         if passage.url not in selected or score > selected[passage.url][0]:
             selected[passage.url] = (score, passage)
     return [passage for _, passage in sorted(selected.values(), key=lambda item: item[0], reverse=True)[:2]]
@@ -441,7 +477,14 @@ def list_from_page(page):
             continue
         sections.setdefault(block.heading, {})[value.casefold()] = value
     values = max(sections.values(), key=len, default={})
-    return list(values.values())[:12] if len(values) >= 3 else []
+    return list(values.values()) if len(values) >= 3 else []
+
+
+def rank_list_examples(examples, passages, primary_url, query):
+    words = set(query.words)
+    titles = {" " + " ".join(public_terms(passage.title)) + " " for passage in passages
+              if passage.url != primary_url and words & set(public_terms(passage.title + " " + passage.text))}
+    return sorted(examples, key=lambda example: -sum(f" {example.casefold()} " in title for title in titles))[:12]
 
 
 def page_matches(page, passage, query):
@@ -489,6 +532,7 @@ def answer_from_pages(query, passages):
         matches_topic = page_matches(page, item, query)
         if matches_topic and query.intent == "list" and (examples := list_from_page(page)):
             heading = "Source mein listed examples" if query.roman else "Examples listed by the source"
+            examples = rank_list_examples(examples, passages, item.url, query)
             return CurrentAnswer(f"**{heading}**\n\n" + "\n".join(f"- {example}" for example in examples), (reference,))
         if matches_topic and query.detail and (detail := detail_from_page(page, item, query)):
             return CurrentAnswer(detail, (reference,))
