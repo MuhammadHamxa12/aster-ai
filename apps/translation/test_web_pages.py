@@ -2,13 +2,22 @@ from unittest.mock import patch
 
 from django.test import SimpleTestCase
 
-from ml.translation.live_sources import answer_from_pages, candidate_pages, public_question, related_sources
+from ml.translation.live_sources import answer_from_pages, candidate_pages, list_from_page, public_question, related_sources
 from ml.translation.knowledge import Passage
 from ml.translation.prompt import WritingRequest
 from ml.translation.web_pages import parse_page, public_host, resolve_public_ips
 
 
 class SourcePageTests(SimpleTestCase):
+    def test_topic_list_outranks_incidental_tables_and_skips_symbols(self):
+        query = public_question(WritingRequest("Probability distributions knsi hain?"))
+        pages = [Passage(title, "Information on probability distributions.", f"https://example.test/{i}")
+                 for i, title in enumerate(("Conditional probability distribution", "Probability distribution",
+                                            "List of probability distributions"))]
+        self.assertEqual(candidate_pages(query, pages), [pages[2], pages[1]])
+        page = parse_page("<h2>Types</h2><li>X</li><li>Y</li><li>D</li><li>2026</li>")
+        self.assertEqual(list_from_page(page), [])
+
     def test_extracts_generic_lists_and_ignores_navigation_and_citations(self):
         page = parse_page("""
             <nav><li>Menu item</li></nav><h2>Implementations</h2>

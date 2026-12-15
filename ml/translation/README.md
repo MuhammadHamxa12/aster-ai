@@ -64,6 +64,21 @@ the local passage index as an offline source when a live lookup misses. Latest
 software releases use official registries. Recent news shows relevant headlines
 with publication dates from Google News RSS.
 
+If the first search misses, Aster checks spelling suggestions returned by the
+search index. It can also recognize an adjacent letter swap from the previous
+public topic or a matching result title. A retry can change up to two words
+by one edit each. Dates, versions, short acronyms and the requested intent
+stay intact. Aster runs at most one corrected search and shows the spelling
+when it returns a sourced answer. For recent questions, a spelling suggestion
+can guide the search but cannot supply evidence of a current event.
+
+Short follow-ups such as `types batao` and `latest news` reuse the preceding
+public topic within the same chat. When article HTML exceeds the download
+limit, Aster can use a compact outline to find categories. These steps improve
+retrieval without changing the Transformer weights. Coverage depends on the
+available sources, their response times and how clearly the question identifies
+the subject.
+
 Questions about release features and changes read official release notes for
 the requested version. Laravel, Django and Python have versioned documentation
 providers. Other known projects and explicitly named public GitHub repositories
