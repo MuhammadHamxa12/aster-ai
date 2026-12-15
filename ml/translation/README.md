@@ -83,6 +83,14 @@ lookup window and cached responses. The app ranks passage matches and composes
 a cited extractive answer. Explicit year questions can retrieve dated reporting
 from that year. Undated results can surface as related links and do not establish
 that an answer is current.
+
+When a question asks for options, detail, or has weak search snippets, the
+workspace can read a small number of relevant source pages and rank their
+sections. Lists can come from a source's examples or comparison table. Public
+HTML reads are bounded, respect robots.txt, and connect only to public HTTPS
+addresses. Current answers from read pages require an appropriate date in the
+publisher metadata. If a page is blocked or unavailable, search excerpts and
+other eligible sources can still contribute.
 Reviewed explanations are available for selected topics. General source extracts
 can be in English when the question is in Roman Urdu. Wikipedia extracts link
 to the article and follow [Wikipedia's text licensing terms](https://en.wikipedia.org/wiki/Wikipedia:Copyrights).
