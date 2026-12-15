@@ -12,13 +12,14 @@ from html import unescape
 from http.client import HTTPException
 from threading import Lock
 from time import monotonic
-from urllib.parse import urlencode, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
 from .freshness import CurrentAnswer, needs_freshness
 from .knowledge import DETAIL_FOLLOWUP, WORD, Passage, PassageIndex, detail_context, language_is_roman, load_knowledge, reference_notes
+from .web_pages import parse_page, read_public_page
 
 
 WIKI = "https://en.wikipedia.org/w/api.php"
@@ -45,6 +46,13 @@ SIDE_STORY = re.compile(r"\b(?:prize money|how much|odds|betting|ratings|commerc
 APPLICATIONS = re.compile(r"\b(?:why|kyun|kyu|ku|q|importance|important|benefits?|applications?|uses?|use cases?|zaroori|zaruri|zrori|zroori|fa[iy]d[ae]|istemal)\b", re.I)
 USAGE_CUES = re.compile(r"\b(?:used|uses|applications?|enables?|helps?|benefits?|advantages?|effective|allows?|valuable|recognition|improves?)\b", re.I)
 WEB_TOPIC = re.compile(r"\b(?:html|css|javascript|web api|dom|flexbox|css grid|fetch api|http headers?)\b", re.I)
+LIST_REQUEST = re.compile(r"\b(?:kns[ei]|kons[ei]|kauns[ei]|kouns[ei]|list(?: of)?|examples of|types of|what are some)\b", re.I)
+DETAIL_REQUEST = re.compile(r"\b(?:detail(?:ed|s)?|deatil|in depth|step by step|tafseel)\b", re.I)
+LIST_SECTION = re.compile(r"\b(?:examples?|implementations?|types|categories|variants|components|technologies|sources|members)\b", re.I)
+DETAIL_SECTION = re.compile(r"\b(?:process|how .* works|stages?|steps?|architecture|workflow|components|applications?|examples?|limitations?)\b", re.I)
+LIST_LABELS = {"name", "product", "database", "example", "type", "license", "description", "item"}
+ACRONYM_EXPANSIONS = {"rag": ("retrieval", "augmented", "generation"), "llm": ("large", "language", "model"),
+                      "dbms": ("database", "management", "system"), "nlp": ("natural", "language", "processing")}
 PRIVATE_OR_TASK = re.compile(
     r"@|https?://|\b(?:password|api key|private key|my account|my address|my phone|my file|my order|my name|my email)\b|"
     r"^\s*(?:please\s+)?(?:translate|convert|correct|fix|rewrite|draft|write|summari[sz]e)\b", re.I,
@@ -56,7 +64,8 @@ FILLER = set((
     "latest recent today current news headlines update updates khabar khabrein aaj ajj abhi now happened hua"
     " kyu ku q importance important benefit benefits application applications use uses cases case zaroori zaruri zrori zroori"
     " faida faide fayda fayde istemal useful compare difference between versus vs works work"
-    " bhai bahi kis ne mujhe ap mujhy zara thora please bro hey hello hi salam thanks thank okay ok"
+    " bhai bahi kis ne mujhe ap mujhy zara thora please bro hey hello hi salam thanks thank okay ok ko"
+    " knsi knse konsi konse kaunsi kaunse kounsi kounse detail detailed details deatil tafseel some"
 ).split())
 RELEASE_FILLER = {"bhai", "bahi", "new", "naya", "naye", "introduced", "features", "feature", "aye", "aaye", "changed", "changes"}
 RELEASE_QUERY = re.compile(r"\b(?:features?|changed|changes|what(?:'s| is) new|release notes)\b", re.I)
@@ -80,11 +89,12 @@ def public_terms(text):
 
 def public_question(job):
     message = job.text.strip()
-    detail = bool(DETAIL_FOLLOWUP.fullmatch(message))
+    followup = bool(DETAIL_FOLLOWUP.fullmatch(message))
+    detail = followup or bool(DETAIL_REQUEST.search(message))
     words = public_terms(message)
-    previous = detail_context(job) if detail or not words else None
+    previous = detail_context(job) if followup or not words else None
     subject = previous[0] if previous else message
-    if (detail and previous is None) or job.explicit_translation() or PRIVATE_OR_TASK.search(subject):
+    if (followup and previous is None) or job.explicit_translation() or PRIVATE_OR_TASK.search(subject):
         return None
     if len(subject) > 420:
         return None
@@ -100,15 +110,25 @@ def public_question(job):
     words = tuple(dict.fromkeys(words))[:12]
     if not words or not any(word.isalpha() for word in words):
         return None
-    roman = language_is_roman(message) or bool(re.search(r"\b(?:kyu|ku|q|zrori|zroori|zaruri|zaroori)\b", message, re.I))
+    roman = language_is_roman(message) or bool(re.search(r"\b(?:kyu|ku|q|zrori|zroori|zaruri|zaroori|knsi|konsi|kaunsi|deatil)\b", message, re.I))
     roman = roman or bool(previous and language_is_roman(subject))
     recent = bool(RECENT_REQUEST.search(subject) or needs_freshness(subject))
     requested_year = YEAR.search(subject)
     year = int(requested_year[1]) if requested_year else None
     fresh = bool(year or recent or NEWS_REQUEST.search(subject))
-    intent = "release" if RELEASE_QUERY.search(subject) else (
-        "applications" if APPLICATIONS.search(message if not detail else subject) else "background"
-    )
+    if RELEASE_QUERY.search(subject):
+        intent = "release"
+    elif LIST_REQUEST.search(subject) and not re.search(r"\b(?:linked|array|python) list\b", subject, re.I):
+        intent = "list"
+        words = tuple(word for word in words if word not in {"list", "examples", "types"})
+    elif APPLICATIONS.search(message if not followup else subject):
+        intent = "applications"
+    else:
+        intent = "background"
+    if len(words) == 1:
+        words = ACRONYM_EXPANSIONS.get(words[0], words)
+    if not words:
+        return None
     return SearchQuery(words, intent, roman, detail, fresh, year, recent, bool(OUTCOME_REQUEST.search(subject)))
 
 
@@ -326,9 +346,12 @@ def compose(query, passages):
         title = "Source background" if not query.roman else "Source se background (English)"
     references = []
     sections = []
+    used_titles = set()
     for _, _, passage, _ in ranked:
-        if passage.url in {url for _, url, _ in references}:
+        title_key = re.sub(r"\s*[-|]\s*wikipedia\s*$", "", passage.title, flags=re.I).casefold()
+        if title_key in used_titles or passage.url in {url for _, url, _ in references}:
             continue
+        used_titles.add(title_key)
         # Keep each extract short and linked to the page it came from.
         if passage.aliases != "Wikipedia" and len(passage.text.split()) > 24:
             text = " ".join(passage.text.split()[:24]) + "…"
@@ -361,6 +384,119 @@ def related_sources(query, passages):
     text = ("Exact jawab verify nahi hua. Yeh relevant pages mile hain." if query.roman
             else "I couldn't verify a direct answer. These pages are related to your question.")
     return CurrentAnswer(text, tuple(references.values()))
+
+
+@lru_cache(maxsize=64)
+def read_wiki_page(page_id, bucket):
+    body = fetch(WIKI, {"action": "parse", "pageid": page_id, "prop": "text", "format": "json", "formatversion": 2})
+    text = json.loads(body).get("parse", {}).get("text", "")
+    return parse_page(text)
+
+
+def load_page(passage, bucket):
+    url = urlparse(passage.url)
+    page_id = parse_qs(url.query).get("curid", [""])[0]
+    if url.hostname == "en.wikipedia.org" and page_id.isdigit():
+        return read_wiki_page(page_id, bucket)
+    return read_public_page(passage.url, bucket)
+
+
+def candidate_pages(query, passages):
+    words = {stem(word) for word in query.words if not YEAR.fullmatch(word)}
+    selected = {}
+    for passage in passages:
+        title = {stem(word) for word in public_terms(passage.title)}
+        body = {stem(word) for word in public_terms(passage.text)}
+        overlap = len(words & (title | body))
+        if not words & title or overlap < max(1, (len(words) + 1) // 2):
+            continue
+        score = (words <= title, len(words & title), overlap, passage.aliases == "Wikipedia")
+        if passage.url not in selected or score > selected[passage.url][0]:
+            selected[passage.url] = (score, passage)
+    return [passage for _, passage in sorted(selected.values(), key=lambda item: item[0], reverse=True)[:2]]
+
+
+def verified_page_date(page, query):
+    today = datetime.now(timezone.utc).date()
+    for date in sorted(page.dates, reverse=True):
+        try:
+            day = datetime.fromisoformat(date.replace("Z", "+00:00")).date()
+        except ValueError:
+            continue
+        if day > today or (query.year is not None and day.year != query.year):
+            continue
+        if query.recent and (today - day).days > 14:
+            continue
+        return day.isoformat()
+    return None
+
+
+def list_from_page(page):
+    sections = {}
+    for block in page.blocks:
+        if block.kind not in {"li", "tr"} or not LIST_SECTION.search(block.heading):
+            continue
+        value = block.text.split(" | ", 1)[0].strip()
+        if not value or len(value) > 82 or value.casefold() in LIST_LABELS:
+            continue
+        sections.setdefault(block.heading, {})[value.casefold()] = value
+    values = max(sections.values(), key=len, default={})
+    return list(values.values())[:12] if len(values) >= 3 else []
+
+
+def page_matches(page, passage, query):
+    words = {stem(word) for word in query.words if not YEAR.fullmatch(word)}
+    title_words = {stem(word) for word in public_terms(passage.title)}
+    introduction = next((block.text for block in page.blocks if block.kind == "p"), "")
+    return words <= title_words | {stem(word) for word in public_terms(introduction)}
+
+
+def detail_from_page(page, passage, query):
+    paragraphs = [block for block in page.blocks if block.kind == "p" and len(block.text) >= 75]
+    if not paragraphs:
+        return None
+    intro = paragraphs[0]
+    sections = {}
+    for block in paragraphs[1:]:
+        if DETAIL_SECTION.search(block.heading):
+            sections.setdefault(block.heading, block.text)
+    if passage.aliases != "Wikipedia" or not sections:
+        return None
+    extract = [intro.text] + [f"**{heading}**\n\n{' '.join(text.split()[:55])}"
+                              for heading, text in list(sections.items())[:3]]
+    label = "Source se tafseel (English)" if query.roman else "Details from the source"
+    return f"**{passage.title}**\n\n{label}\n\n" + "\n\n".join(extract)
+
+
+def answer_from_pages(query, passages):
+    chosen = candidate_pages(query, passages)
+    bucket = int(monotonic() // 600)
+    futures = [(item, SEARCH_POOL.submit(provider_result, load_page, item, bucket)) for item in chosen]
+    if not futures:
+        return None
+    done, pending = wait([future for _, future in futures], timeout=4)
+    for future in pending:
+        future.cancel()
+    enriched = []
+    for item, future in futures:
+        if future not in done or not (page := future.result()):
+            continue
+        date = verified_page_date(page, query) if query.fresh else None
+        if query.fresh and not date:
+            continue
+        title = f"{item.title} ({date})" if date else item.title
+        reference = (f"{item.aliases} · {title}", item.url, "")
+        matches_topic = page_matches(page, item, query)
+        if matches_topic and query.intent == "list" and (examples := list_from_page(page)):
+            heading = "Source mein listed examples" if query.roman else "Examples listed by the source"
+            return CurrentAnswer(f"**{heading}**\n\n" + "\n".join(f"- {example}" for example in examples), (reference,))
+        if matches_topic and query.detail and (detail := detail_from_page(page, item, query)):
+            return CurrentAnswer(detail, (reference,))
+        for block in page.blocks[:100]:
+            if block.kind == "p" and len(block.text) >= 65:
+                text = f"{block.heading}. {block.text}" if block.heading else block.text
+                enriched.extend(chunk_page(title, item.url, text, item.aliases))
+    return compose(query, enriched)
 
 
 @lru_cache(maxsize=128)
@@ -449,6 +585,9 @@ def live_answer(job):
         dated_provider_passages = [passage for passage in passages if not passage.aliases.endswith(" via Mwmbl")
                                    or (search.year and not search.recent and str(search.year) in YEAR.findall(passage.text)
                                        and not (search.outcome and PREVIEW.search(passage.text)))]
-        return compose(search, dated_provider_passages) or related_sources(search, passages)
-    return (compose(search, passages) or compose(search, provider_result(local_passages, search.words) or [])
-            or related_sources(search, passages))
+        return (compose(search, dated_provider_passages) or answer_from_pages(search, passages)
+                or related_sources(search, passages))
+    answer = compose(search, passages)
+    if search.detail or search.intent == "list" or not answer:
+        answer = answer_from_pages(search, passages) or answer
+    return answer or compose(search, provider_result(local_passages, search.words) or []) or related_sources(search, passages)
