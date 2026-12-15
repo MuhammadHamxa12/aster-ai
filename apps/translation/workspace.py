@@ -17,7 +17,7 @@ from ml.translation.freshness import CurrentAnswer, current_answer
 from ml.translation.knowledge import (
     DETAIL_FOLLOWUP, definition_answer, ground_question, language_is_roman, lesson_answer, roadmap_answer,
 )
-from ml.translation.live_sources import live_answer
+from ml.translation.live_sources import live_answer, web_query
 from ml.translation.prompt import MAX_HISTORY_LENGTH, MAX_HISTORY_TURNS, WritingRequest
 from ml.translation.release_notes import release_notes_answer
 from ml.translation.runtime import ModelError, ScratchNoAnswer, ScratchRuntime, checked_output, default_runtime
@@ -45,7 +45,11 @@ def generate_chat_answer(job, runtime):
         return CurrentAnswer(runtime.translate(job), job.references)
     except ScratchNoAnswer:
         roman = language_is_roman(job.text)
-        if DETAIL_FOLLOWUP.fullmatch(job.text.strip()):
+        if query := web_query(job):
+            topic = " ".join(query.words)
+            text = (f"Web search mein **{topic}** ke liye aisa source nahi mila jis se jawab verify ho sake."
+                    if query.roman else f"Web search for **{topic}** returned no source I could verify an answer against.")
+        elif DETAIL_FOLLOWUP.fullmatch(job.text.strip()):
             text = ("Kis topic ya point ki detail chahiye? Uska naam ya heading bhej do." if roman
                     else "Which topic or point should I expand? Send its name or heading.")
         else:

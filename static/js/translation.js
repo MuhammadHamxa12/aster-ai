@@ -430,7 +430,7 @@ function showTurn(turn) {
     const phpFollowup = /^(?:or|aur|and|ya|what about|how about)\s+php(?:\s+k[aei])?[?.!]*$/i.test(turn.message.trim());
     const releaseNotes = /\b(?:features?|changes?|changed|change\s*log|release notes|what(?:'s| is) new)\b/i.test(turn.message)
         && /\b(?:v?\d{1,3}(?:\.\d{1,3}){0,2}|latest|current)\b/i.test(turn.message);
-    const incompleteAnswer = /^(?:Exact jawab verify nahi hua|Is sawal par mujhe reliable jawab nahi mila|I couldn't (?:verify a direct answer|find a reliable answer))/i.test(turn.answer);
+    const incompleteAnswer = /^(?:Web search (?:mein|for) \*\*|Exact jawab verify nahi hua|Is sawal par mujhe reliable jawab nahi mila|Is sawal ki aaj ki information|I could not verify current information|I couldn't (?:verify a direct answer|find a reliable answer))/i.test(turn.answer);
     if (chat && !chat.archived && (latestVersion || phpFollowup || releaseNotes || incompleteAnswer)) {
       const label = releaseNotes ? "Check release notes" : latestVersion || phpFollowup ? "Check latest" : "Ask again";
       actions.append(button(label, "subtle-button", () => run(

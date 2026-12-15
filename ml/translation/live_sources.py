@@ -4,7 +4,7 @@ import json
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor, wait
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from functools import lru_cache
@@ -18,8 +18,8 @@ from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
 from .freshness import CurrentAnswer, needs_freshness
-from .knowledge import DETAIL_FOLLOWUP, WORD, Passage, PassageIndex, detail_context, language_is_roman, load_knowledge, reference_notes
-from .web_pages import parse_page, read_public_page
+from .knowledge import DETAIL_FOLLOWUP, WORD, Passage, PassageIndex, language_is_roman, load_knowledge, reference_notes
+from .web_pages import Block, WebPage, parse_page, read_public_page
 
 
 WIKI = "https://en.wikipedia.org/w/api.php"
@@ -46,13 +46,21 @@ SIDE_STORY = re.compile(r"\b(?:prize money|how much|odds|betting|ratings|commerc
 APPLICATIONS = re.compile(r"\b(?:why|kyun|kyu|ku|q|importance|important|benefits?|applications?|uses?|use cases?|zaroori|zaruri|zrori|zroori|fa[iy]d[ae]|istemal)\b", re.I)
 USAGE_CUES = re.compile(r"\b(?:used|uses|applications?|enables?|helps?|benefits?|advantages?|effective|allows?|valuable|recognition|improves?)\b", re.I)
 WEB_TOPIC = re.compile(r"\b(?:html|css|javascript|web api|dom|flexbox|css grid|fetch api|http headers?)\b", re.I)
-LIST_REQUEST = re.compile(r"\b(?:kns[ei]|kons[ei]|kauns[ei]|kouns[ei]|list(?: of)?|examples of|types of|what are some|which .+? (?:is|are) used)\b", re.I)
+WHICH = r"(?:k(?:o|au|ou)?n\s*s[aei])"
+LIST_REQUEST = re.compile(
+    rf"\b(?:{WHICH}|list(?: of)?|examples|types|kinds of|what are some|which .+? (?:is|are) used)\b", re.I,
+)
 CONTEXT_PREFIX = re.compile(
     r"^(?:(?:bhai|bahi|bro|please)\s+)*(?P<area>[\w-]+(?:\s+[\w-]+){0,3}?)\s+(?:ma|mein|main|me)\s+"
-    r"(?=(?:kns[ei]|kons[ei]|kauns[ei]|kouns[ei]|kia|kya|kaise|kyun)\b)", re.I,
+    rf"(?=(?:{WHICH}|kia|kya|kaise|kyun)\b)", re.I,
 )
 CONTEXT_SUFFIX = re.compile(r"\b(?:used|useful)\s+(?:in|for)\s+([\w-]+(?:\s+[\w-]+){0,4})[?!.]*$", re.I)
 DETAIL_REQUEST = re.compile(r"\b(?:detail(?:ed|s)?|deatil|in depth|step by step|tafseel)\b", re.I)
+TOPIC_FOLLOWUP = re.compile(
+    r"(?:(?:aur|and|please|ab|show me|give me|in ki|in ke|iske|iski|is ki|is ke|its)\s+)*"
+    r"(?:examples|types|list|uses|benefits|applications|why|kyun|kyu|ku|latest news|latest updates?)"
+    r"(?:\s+(?:batao|btao|do|dikhao|please|bhi|kro|karo))*[.!?]*", re.I,
+)
 LIST_SECTION = re.compile(r"\b(?:examples?|implementations?|types|categories|variants|components|technologies|sources|members|"
                           r"families|classification|distributions|products|services)\b", re.I)
 DETAIL_SECTION = re.compile(r"\b(?:process|how .* works|stages?|steps?|architecture|workflow|components|applications?|examples?|limitations?)\b", re.I)
@@ -73,6 +81,8 @@ FILLER = set((
     " faida faide fayda fayde istemal useful compare difference between versus vs works work"
     " bhai bahi kis ne mujhe ap mujhy zara thora please bro hey hello hi salam thanks thank okay ok ko"
     " knsi knse konsi konse kaunsi kaunse kounsi kounse detail detailed details deatil tafseel some"
+    " knsa konsa kaunsa kounsa kesy kese kaisy smjhao bta btado bata btayein samjha dein krna"
+    " krta krti krte karta karti karte kaam hotay hote hoti hen hn hyn yar yaar bhi"
 ).split())
 RELEASE_FILLER = {"bhai", "bahi", "new", "naya", "naye", "introduced", "features", "feature", "aye", "aaye", "changed", "changes"}
 RELEASE_QUERY = re.compile(r"\b(?:features?|changed|changes|what(?:'s| is) new|release notes)\b", re.I)
@@ -89,6 +99,14 @@ class SearchQuery:
     recent: bool = False
     outcome: bool = False
     context: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class SearchResults:
+    passages: tuple[Passage, ...]
+    dated: CurrentAnswer | None = None
+    suggestion: str = ""
+    no_hits: bool = False
 
 
 def public_terms(text):
@@ -110,16 +128,28 @@ def split_topic_context(subject):
 
 def public_question(job):
     message = job.text.strip()
-    followup = bool(DETAIL_FOLLOWUP.fullmatch(message))
-    detail = followup or bool(DETAIL_REQUEST.search(message))
-    words = public_terms(message)
-    previous = detail_context(job) if followup or not words else None
-    subject = previous[0] if previous else message
-    if (followup and previous is None) or job.explicit_translation() or PRIVATE_OR_TASK.search(subject):
+    if job.explicit_translation() or PRIVATE_OR_TASK.search(message):
         return None
+    expand = DETAIL_FOLLOWUP.fullmatch(message)
+    if expand or TOPIC_FOLLOWUP.fullmatch(message):
+        # Re-parse the previous public question locally. Never send reply text.
+        if not job.history:
+            return None
+        previous = public_question(replace(job, text=job.history[-1][0], history=job.history[:-1]))
+        if not previous:
+            return None
+        previous = replace(previous, roman=previous.roman or language_is_roman(message))
+        if expand:
+            return replace(previous, detail=True)
+        if RECENT_REQUEST.search(message):
+            return replace(previous, intent="background", recent=True, fresh=True)
+        return replace(previous, intent="list" if LIST_REQUEST.search(message) else "applications")
+    detail = bool(DETAIL_REQUEST.search(message))
+    subject = message
     if len(subject) > 420:
         return None
     topic, area = split_topic_context(subject)
+    topic = re.sub(rf"\b{WHICH}\b", " ", topic, flags=re.I)
     words = public_terms(topic)
     context = tuple(token for word in area for token in ACRONYM_EXPANSIONS.get(word, (word,)))
     explicitly_public = QUESTION.search(subject) or NEWS_REQUEST.search(subject)
@@ -133,8 +163,9 @@ def public_question(job):
     words = tuple(dict.fromkeys(words))[:12]
     if not words or not any(word.isalpha() for word in words):
         return None
-    roman = language_is_roman(message) or bool(re.search(r"\b(?:kyu|ku|q|zrori|zroori|zaruri|zaroori|knsi|konsi|kaunsi|deatil)\b", message, re.I))
-    roman = roman or bool(previous and language_is_roman(subject))
+    roman = language_is_roman(message) or bool(re.search(
+        rf"\b(?:kyu|ku|q|zrori|zroori|zaruri|zaroori|{WHICH}|deatil)\b", message, re.I,
+    ))
     recent = bool(RECENT_REQUEST.search(subject) or needs_freshness(subject))
     requested_year = YEAR.search(subject)
     year = int(requested_year[1]) if requested_year else None
@@ -143,8 +174,8 @@ def public_question(job):
         intent = "release"
     elif LIST_REQUEST.search(subject) and not re.search(r"\b(?:linked|array|python) list\b", subject, re.I):
         intent = "list"
-        words = tuple(word for word in words if word not in {"list", "examples", "types"})
-    elif APPLICATIONS.search(message if not followup else subject):
+        words = tuple(word for word in words if word not in {"list", "examples", "types", "kinds", "different"})
+    elif APPLICATIONS.search(subject):
         intent = "applications"
     else:
         intent = "background"
@@ -165,14 +196,15 @@ def fetch(endpoint, params, headers=None):
 def wiki_articles(words, detail, cache_bucket):
     params = {
         "action": "query", "generator": "search", "gsrsearch": " ".join(words), "gsrlimit": 4,
+        "gsrinfo": "suggestion|rewrittenquery|totalhits",
         "gsrnamespace": 0, "prop": "extracts|pageprops", "ppprop": "disambiguation", "explaintext": 1,
         "exintro": 1, "exlimit": 4, "format": "json", "formatversion": 2,
     }
     params.update({"exsentences": 10} if detail else {"exchars": 850})
     payload = fetch(WIKI, params)
     if len(payload) > 256_000:
-        return ()
-    return json.loads(payload).get("query", {}).get("pages", [])
+        raise ValueError("Oversized search response")
+    return json.loads(payload).get("query", {})
 
 
 def stem(word):
@@ -180,16 +212,18 @@ def stem(word):
 
 
 def wiki_passages(words, detail):
-    articles = wiki_articles(words, detail, int(monotonic() // 900))
+    result = wiki_articles(words, detail, int(monotonic() // 900))
     passages = []
-    for article in articles:
+    for article in result.get("pages", []):
         title, extract, page_id = article.get("title"), article.get("extract"), article.get("pageid")
         if (not isinstance(title, str) or not isinstance(extract, str) or not isinstance(page_id, int)
                 or "disambiguation" in article.get("pageprops", {}) or not extract.strip()):
             continue
         link = f"https://en.wikipedia.org/?curid={page_id}"
         passages.extend(chunk_page(title, link, extract, "Wikipedia"))
-    return passages
+    info = result.get("searchinfo") or {}
+    return SearchResults(tuple(passages), suggestion=info.get("suggestion") or info.get("rewrittenquery") or "",
+                         no_hits=info.get("totalhits") == 0)
 
 
 def chunk_page(title, url, text, provider):
@@ -314,20 +348,15 @@ def retrieve(query):
     if os.environ.get("ASTER_GENERAL_WEB", "1") == "1":
         year = query.year or (datetime.now(timezone.utc).year if query.fresh else None)
         providers.append((mwmbl_passages, (scoped_words, query.intent, year, query.fresh, time_bucket)))
-    if len(providers) == 1:
-        provider, args = providers[0]
-        result = provider_result(provider, *args)
-        return ([], result) if isinstance(result, CurrentAnswer) else (result or [], None)
     futures = [SEARCH_POOL.submit(provider_result, provider, *args) for provider, args in providers]
-    if not futures:
-        return [], None
     done, pending = wait(futures, timeout=4.5)
     for future in pending:
         future.cancel()
     results = [future.result() for future in futures if future in done]
-    passages = [passage for result in results if isinstance(result, list) for passage in result]
+    wiki = next((result for result in results if isinstance(result, SearchResults)), SearchResults(()))
+    passages = tuple(passage for result in results if isinstance(result, list) for passage in result)
     dated = next((result for result in results if isinstance(result, CurrentAnswer)), None)
-    return passages, dated
+    return replace(wiki, passages=wiki.passages + passages, dated=dated)
 
 
 def reviewed_applications(query):
@@ -347,6 +376,9 @@ def compose(query, passages):
     words = {stem(word) for word in query.words}
     context = {stem(word) for word in query.context}
     index = PassageIndex(passages)
+    first = {}
+    for passage in passages:
+        first.setdefault(passage.url, passage)
     candidates = index.candidates(" ".join(query.words), limit=24)
     ranked = []
     for order, (position, features, _) in enumerate(candidates):
@@ -359,6 +391,8 @@ def compose(query, passages):
             continue
         usage = bool(USAGE_CUES.search(passage.text))
         score = 2 * features[1] + features[2] + features[3] + (3 if words == title_words else 0)
+        if passage.aliases == "Wikipedia" and first[passage.url] is passage and words <= title_words:
+            score += 2
         score += 0.4 * len(context & (title_words | body_words)) / max(1, len(context))
         if query.intent == "applications" and usage:
             score += 2
@@ -421,6 +455,21 @@ def related_sources(query, passages):
 @lru_cache(maxsize=64)
 def read_wiki_page(page_id, bucket):
     body = fetch(WIKI, {"action": "parse", "pageid": page_id, "prop": "text", "format": "json", "formatversion": 2})
+    if len(body) > 256_000:
+        # Large articles exceed the HTML budget. Request the compact outline
+        # instead of parsing truncated JSON or increasing the download limit.
+        outline = fetch(WIKI, {"action": "parse", "pageid": page_id, "prop": "sections",
+                               "format": "json", "formatversion": 2})
+        sections = json.loads(outline).get("parse", {}).get("sections", [])
+        blocks = []
+        group = ""
+        for section in sections[:300]:
+            label = unescape(re.sub(r"<[^>]+>", "", section.get("line", ""))).strip()
+            if section.get("level") == "2":
+                group = label
+            elif section.get("level") == "3" and group:
+                blocks.append(Block(group, "subheading", label))
+        return WebPage(tuple(blocks), ())
     text = json.loads(body).get("parse", {}).get("text", "")
     return parse_page(text)
 
@@ -446,7 +495,9 @@ def candidate_pages(query, passages):
             continue
         if len(words) <= 3 and not words <= title | body:
             continue
-        score = (words <= title, title_matches, overlap, len(context & (title | body)), passage.aliases == "Wikipedia")
+        listing = query.intent == "list" and title == words | {"list"}
+        score = (listing, title == words, words <= title, title_matches, overlap,
+                 len(context & (title | body)), passage.aliases == "Wikipedia")
         if passage.url not in selected or score > selected[passage.url][0]:
             selected[passage.url] = (score, passage)
     return [passage for _, passage in sorted(selected.values(), key=lambda item: item[0], reverse=True)[:2]]
@@ -470,12 +521,20 @@ def verified_page_date(page, query):
 def list_from_page(page):
     sections = {}
     for block in page.blocks:
-        if block.kind not in {"li", "tr"} or not LIST_SECTION.search(block.heading):
+        if block.kind == "subheading":
+            if not re.search(r"\b(?:types|categories|approaches|models|classifications?|variants|implementations)\b",
+                             block.heading, re.I):
+                continue
+        elif block.kind not in {"li", "tr"} or not LIST_SECTION.search(block.heading):
             continue
         value = block.text.split(" | ", 1)[0].strip()
-        if not value or len(value) > 82 or value.casefold() in LIST_LABELS:
+        if (not 2 <= len(value) <= 82 or not any(c.isalpha() for c in value)
+                or value.casefold() in LIST_LABELS or value.lower().startswith("other ")):
             continue
         sections.setdefault(block.heading, {})[value.casefold()] = value
+    if sections and page.blocks[0].kind == "subheading":
+        return [f"{heading} — {value}" for heading, values in sections.items() if len(values) >= 2
+                for value in values.values()][:12]
     values = max(sections.values(), key=len, default={})
     return list(values.values()) if len(values) >= 3 else []
 
@@ -546,7 +605,13 @@ def answer_from_pages(query, passages):
 @lru_cache(maxsize=128)
 def news_items(words, start, end, cache_bucket):
     filters = f" after:{start.isoformat()} before:{end.isoformat()}" if start and end else " when:14d"
-    payload = fetch(NEWS, {"q": " ".join(words) + filters, "hl": "en-US", "gl": "US", "ceid": "US:en"})
+    params = {"q": " ".join(words) + filters, "hl": "en-US", "gl": "US", "ceid": "US:en"}
+    try:
+        payload = fetch(NEWS, params)
+    except HTTPError as exc:
+        if exc.code not in {502, 503, 504} or (exc.headers and exc.headers.get("Retry-After")):
+            raise
+        payload = fetch(NEWS, params)
     if len(payload) > 256_000 or re.search(rb"<!\s*(?:DOCTYPE|ENTITY)", payload, re.I):
         return ()
     return tuple(ElementTree.fromstring(payload).findall("./channel/item")[:25])
@@ -611,27 +676,112 @@ def news_for_query(query):
     if not words:
         return None
     recent_window = query.recent and query.year in {None, datetime.now(timezone.utc).year}
-    answer = news_answer(words, query.roman, None if recent_window else query.year, query.outcome)
-    if not answer and recent_window and query.year:
-        return news_answer(words, query.roman, query.year, query.outcome)
-    return answer
+    return news_answer(words, query.roman, None if recent_window else query.year, query.outcome)
 
 
-def live_answer(job):
-    if os.environ.get("ASTER_LIVE_SOURCES", "1") != "1" or not (search := public_question(job)):
-        return None
-    if answer := reviewed_applications(search):
-        return answer
-    passages, dated = retrieve(search)
+def direct_answer(search, results):
+    passages = results.passages
     if search.fresh:
-        if dated:
-            return dated
+        if results.dated:
+            return results.dated
         dated_provider_passages = [passage for passage in passages if not passage.aliases.endswith(" via Mwmbl")
                                    or (search.year and not search.recent and str(search.year) in YEAR.findall(passage.text)
                                        and not (search.outcome and PREVIEW.search(passage.text)))]
-        return (compose(search, dated_provider_passages) or answer_from_pages(search, passages)
-                or related_sources(search, passages))
+        return compose(search, dated_provider_passages) or answer_from_pages(search, passages)
     answer = compose(search, passages)
     if search.detail or search.intent == "list" or not answer:
         answer = answer_from_pages(search, passages) or answer
-    return answer or compose(search, provider_result(local_passages, search.words) or []) or related_sources(search, passages)
+    return answer
+
+
+def nearby_spelling(word, candidate, *, transpose_only=False):
+    """Accept a single adjacent swap, insertion, deletion or substitution."""
+    if not (word.isalpha() and candidate.isalpha()) or min(len(word), len(candidate)) < 4:
+        return False
+    if abs(len(word) - len(candidate)) > 1 or candidate in FILLER:
+        return False
+    i = next((i for i, (a, b) in enumerate(zip(word, candidate)) if a != b), min(len(word), len(candidate)))
+    if i + 1 < len(word) and word[:i] + word[i:i+2][::-1] + word[i+2:] == candidate:
+        return True
+    if transpose_only or max(len(word), len(candidate)) < 6:
+        return False
+    if len(word) == len(candidate):
+        return word[i+1:] == candidate[i+1:]
+    short, long = sorted((word, candidate), key=len)
+    return short[i:] == long[i+1:]
+
+
+def corrected_topic(words, suggestion, *, transpose_only=False):
+    if not isinstance(suggestion, str) or len(suggestion) > 420:
+        return None
+    proposed = tuple(suggestion.casefold().split())
+    if len(proposed) != len(words):
+        return None
+    changes = [(a, b) for a, b in zip(words, proposed) if a != b]
+    if 1 <= len(changes) <= 2 and all(nearby_spelling(a, b, transpose_only=transpose_only) for a, b in changes):
+        return proposed
+    return None
+
+
+def recovery_words(job, search, results):
+    # Keep versions, dates and short acronyms intact. Never append new terms
+    # from a previous turn, a suggested search or an untrusted page.
+    if job.history:
+        previous = public_question(replace(job, text=job.history[-1][0], history=()))
+        if previous:
+            swapped = corrected_topic(search.words, " ".join(previous.words), transpose_only=True)
+            if swapped:
+                return swapped
+    if corrected := corrected_topic(search.words, results.suggestion):
+        return corrected
+    # A title can confirm a transposition even when an index omits suggestions.
+    options = set()
+    for passage in results.passages:
+        title = public_terms(passage.title)
+        for start in range(len(title) - len(search.words) + 1):
+            part = " ".join(title[start:start+len(search.words)])
+            if corrected := corrected_topic(search.words, part, transpose_only=True):
+                options.add(corrected)
+    if len(options) == 1:
+        return options.pop()
+    if search.fresh:
+        # Only use the encyclopedia as a spell checker for time-sensitive
+        # lookups. Evidence must still come through the dated retrieval path.
+        topic = tuple(word for word in search.words if not YEAR.fullmatch(word))
+        if topic and (result := provider_result(wiki_passages, topic, False)):
+            if corrected := corrected_topic(topic, result.suggestion):
+                replacements = dict(zip(topic, corrected))
+                return tuple(replacements.get(word, word) for word in search.words)
+    return None
+
+
+def web_query(job):
+    if os.environ.get("ASTER_LIVE_SOURCES", "1") == "1":
+        return public_question(job)
+    return None
+
+
+def live_answer(job):
+    if not (search := web_query(job)):
+        return None
+    if answer := reviewed_applications(search):
+        return answer
+    results = retrieve(search)
+    # An index can find the very same typo in a comment or a slide title.
+    # Prefer a suggested spelling on zero hits, but preserve exact matches
+    # whenever the encyclopedia also found the original spelling.
+    preferred = corrected_topic(search.words, results.suggestion) if results.no_hits else None
+    if not preferred and (answer := direct_answer(search, results)):
+        return answer
+    if words := preferred or recovery_words(job, search, results):
+        retry = replace(search, words=words)
+        # One extra round only. A spelling suggestion is never itself evidence.
+        if answer := direct_answer(retry, retrieve(retry)):
+            label = "Search mein yeh spelling use hui" if search.roman else "Searched for"
+            return replace(answer, text=f"{label} **{' '.join(words)}**\n\n{answer.text}")
+    if preferred and (answer := direct_answer(search, results)):
+        return answer
+    if not search.fresh:
+        if answer := compose(search, provider_result(local_passages, search.words) or []):
+            return answer
+    return related_sources(search, results.passages)
