@@ -5,6 +5,7 @@ from django.shortcuts import get_object_or_404, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
+from ml.translation.knowledge import ground_question
 from ml.translation.prompt import MAX_TEXT_LENGTH, TranslationRequest, WritingRequest
 from ml.translation.runtime import ModelError, default_runtime
 from .workspace import generate_chat_answer, owner_key, verified_answer
@@ -60,7 +61,13 @@ def translate(request):
             "sources": [{"title": title, "url": url} for title, url, _ in verified.references],
         })
     try:
-        result = generate_chat_answer(job, runtime).text if chat_request else runtime.translate(job)
+        if chat_request:
+            answer = generate_chat_answer(ground_question(job), runtime)
+            payload = {"answer": answer.text, "model": runtime.label}
+            if answer.references:
+                payload["sources"] = [{"title": t, "url": u} for t, u, _ in answer.references]
+            return JsonResponse(payload)
+        result = runtime.translate(job)
     except ModelError as exc:
         return JsonResponse({"error": str(exc)}, status=exc.status)
-    return JsonResponse({"answer" if chat_request else "translation": result, "model": runtime.label})
+    return JsonResponse({"translation": result, "model": runtime.label})

@@ -126,6 +126,12 @@ def split_topic_context(subject):
     return subject, ()
 
 
+VOLATILE = re.compile(
+    r"\b(?:prices?|exchange rate|weather|forecast|stock price|currently|president|prime minister|ceo|"
+    r"mausam|qeemat|live scores?)\b", re.I
+)
+
+
 def public_question(job):
     message = job.text.strip()
     if job.explicit_translation() or PRIVATE_OR_TASK.search(message):
@@ -166,8 +172,9 @@ def public_question(job):
     roman = language_is_roman(message) or bool(re.search(
         rf"\b(?:kyu|ku|q|zrori|zroori|zaruri|zaroori|{WHICH}|deatil)\b", message, re.I,
     ))
-    recent = bool(RECENT_REQUEST.search(subject) or needs_freshness(subject))
     requested_year = YEAR.search(subject)
+    recent = bool(RECENT_REQUEST.search(subject) or needs_freshness(subject)
+                  or (not requested_year and VOLATILE.search(subject)))
     year = int(requested_year[1]) if requested_year else None
     fresh = bool(year or recent or NEWS_REQUEST.search(subject))
     if RELEASE_QUERY.search(subject):
