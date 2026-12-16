@@ -83,6 +83,9 @@ Open [Django Admin](http://127.0.0.1:8000/admin/). Verify the scaffold with `man
 
 ## AI writing workspace
 
+See [Hybrid search and vector database](ml/translation/RAG.md) for index
+building, encoder training, evaluation, public document imports and local startup.
+
 The [PyTorch and Hugging Face training lab](ml/translation/lab/README.md)
 includes the Roman Urdu guide exercises, local checkpoints, reproducible
 training commands and a [record of CPU results](ml/translation/lab/RESULTS.md).

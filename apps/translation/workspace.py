@@ -19,6 +19,7 @@ from ml.translation.knowledge import (
 )
 from ml.translation.live_sources import live_answer, web_query
 from ml.translation.prompt import MAX_HISTORY_LENGTH, MAX_HISTORY_TURNS, WritingRequest
+from ml.translation.rag import local_answer, unavailable_current
 from ml.translation.release_notes import release_notes_answer
 from ml.translation.runtime import (
     ModelError, ScratchNoAnswer, ScratchRuntime, TransformersRuntime, checked_output, default_runtime,
@@ -39,7 +40,9 @@ def verified_answer(job, runtime):
     current = current_answer(job)
     if current and current.references:
         return current
-    return live_answer(job) or current
+    if not current and (answer := local_answer(job, runtime)):
+        return answer
+    return live_answer(job) or current or unavailable_current(job)
 
 
 def generate_chat_answer(job, runtime):
