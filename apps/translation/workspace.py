@@ -20,7 +20,9 @@ from ml.translation.knowledge import (
 from ml.translation.live_sources import live_answer, web_query
 from ml.translation.prompt import MAX_HISTORY_LENGTH, MAX_HISTORY_TURNS, WritingRequest
 from ml.translation.release_notes import release_notes_answer
-from ml.translation.runtime import ModelError, ScratchNoAnswer, ScratchRuntime, checked_output, default_runtime
+from ml.translation.runtime import (
+    ModelError, ScratchNoAnswer, ScratchRuntime, TransformersRuntime, checked_output, default_runtime,
+)
 
 from .models import Conversation, Project, Turn
 
@@ -30,7 +32,7 @@ PAGE_SIZE = 30
 def verified_answer(job, runtime):
     if answer := release_notes_answer(job):
         return answer
-    if not isinstance(runtime, ScratchRuntime):
+    if not isinstance(runtime, (ScratchRuntime, TransformersRuntime)):
         return current_answer(job)
     if answer := lesson_answer(job) or roadmap_answer(job) or definition_answer(job):
         return answer

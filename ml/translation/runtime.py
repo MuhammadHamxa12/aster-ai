@@ -167,20 +167,26 @@ class TransformersRuntime:
                 job.messages(), add_generation_prompt=True, tokenize=True,
                 return_dict=True, return_tensors="pt",
             ).to(device)
+            # The shared lab tokenizer also supports BERT. Decoder-only chat
+            # models use a single sequence and some reject segment IDs.
+            inputs.pop("token_type_ids", None)
             input_length = inputs["input_ids"].shape[-1]
-            if input_length + MAX_NEW_TOKENS > CONTEXT_LENGTH:
+            capacity = min(CONTEXT_LENGTH, getattr(model.config, "max_position_embeddings", CONTEXT_LENGTH))
+            virtual = getattr(getattr(model, "active_peft_config", None), "num_virtual_tokens", 0)
+            budget = min(MAX_NEW_TOKENS, capacity - input_length - virtual)
+            if budget <= 0:
                 raise ModelError("The text exceeds the model context. Try a shorter passage.", 422)
             try:
                 with torch.inference_mode():
                     tokens = model.generate(
-                        **inputs, max_new_tokens=MAX_NEW_TOKENS, do_sample=False,
+                        **inputs, max_new_tokens=budget, do_sample=False, use_cache=True,
                         pad_token_id=tokenizer.pad_token_id,
                     )[0, input_length:]
-            except RuntimeError as exc:
+            except (RuntimeError, ValueError) as exc:
                 raise ModelError("Model generation failed. Check available memory and try again.") from exc
             return checked_output(
                 tokenizer.decode(tokens, skip_special_tokens=True),
-                truncated=len(tokens) == MAX_NEW_TOKENS and tokens[-1].item() != tokenizer.eos_token_id,
+                truncated=len(tokens) == budget and tokens[-1].item() != tokenizer.eos_token_id,
             )
 
 
