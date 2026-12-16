@@ -7,6 +7,10 @@ It includes recent turns and source text when they fit its context window.
 
 ## Train Aster from scratch
 
+For the PyTorch training exercises, Hugging Face model families, tokenizers,
+adapters, preference training and serving, see the [training lab](lab/README.md).
+The following instructions cover the original NumPy runtime.
+
 Aster Scratch starts with random weights and learns token embeddings, causal
 self-attention, a feed-forward layer, residual connections, and an output
 projection. It encodes text as UTF-8 bytes and uses next-token cross-entropy,
@@ -338,7 +342,8 @@ embeddings, attention, a ReLU feed-forward network, residual connections,
 cross-entropy, manual backpropagation and Adam. It initializes random weights,
 trains on the same mixed-task data, picks the best epoch by validation loss,
 and evaluates that checkpoint on the held-out split. The small corpus makes
-this a learning experiment. The web chat serves Qwen.
+this a learning experiment. The web chat uses the backend selected by
+`TRANSLATION_BACKEND`, which defaults to Scratch.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install numpy

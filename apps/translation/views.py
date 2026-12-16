@@ -1,12 +1,28 @@
 import json
 
 from django.http import JsonResponse
-from django.shortcuts import render
+from django.shortcuts import get_object_or_404, render
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
 from ml.translation.prompt import MAX_TEXT_LENGTH, TranslationRequest, WritingRequest
 from ml.translation.runtime import ModelError, default_runtime
 from .workspace import generate_chat_answer, owner_key, verified_answer
+
+
+@never_cache
+@require_GET
+def order_record(request, order_id):
+    """Read only the signed-in customer's own record, outside model prompts and web search."""
+    from apps.orders.selectors import orders_for
+
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Sign in to view orders."}, status=401)
+    order = get_object_or_404(orders_for(request.user), pk=order_id)
+    return JsonResponse({
+        "order_id": order.pk, "item_count": order.item_count,
+        "promised_delivery_date": order.promised_delivery_date, "refund_status": "unknown",
+    })
 
 
 @require_GET
