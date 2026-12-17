@@ -97,12 +97,12 @@ def build_data(examples, documents=64, include_chat=False):
     return data, list(unique.values())
 
 
-def tokenizer_for(texts, kind="bpe"):
+def tokenizer_for(texts, kind="bpe", vocab_size=768):
     if kind == "bpe":
         backend = Tokenizer(models.BPE(unk_token="<unk>"))
         backend.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False)
         backend.decoder = decoders.ByteLevel()
-        trainer = trainers.BpeTrainer(vocab_size=768, initial_alphabet=pre_tokenizers.ByteLevel.alphabet(),
+        trainer = trainers.BpeTrainer(vocab_size=vocab_size, initial_alphabet=pre_tokenizers.ByteLevel.alphabet(),
                                       special_tokens=SPECIAL, show_progress=False)
     elif kind == "wordpiece":
         backend = Tokenizer(models.WordPiece(unk_token="<unk>"))

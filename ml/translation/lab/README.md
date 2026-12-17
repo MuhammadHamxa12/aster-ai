@@ -65,6 +65,54 @@ Sirf trusted checkpoints load karein.
 | [experiments.py](experiments.py) | Group-wise exact match, BLEU aur ROUGE-L, pass@k calculation. Intent ke liye precision, recall, F1 aur accuracy. |
 | [Django workspace](../../../apps/translation/workspace.py) | Scratch aur Transformers mein verified answers aur [web retrieval](../live_sources.py). Live search se model weights update nahi hote. |
 
+## Bara multilingual training run
+
+Pehle [vector database setup](../RAG.md) ke mutabiq SQuAD training file aur
+dev file download karein. Neeche wala command Hugging Face se
+[OPUS-100](https://huggingface.co/datasets/Helsinki-NLP/opus-100) ke teen
+language pairs ke pehle 100 training records per pair leta hai. Downloaded
+files local cache mein rehti hain. Baad mein `--download` hata sakte hain.
+Naye output folders use karein. Public examples mein noise ho sakti hai.
+Production training se pehle examples, source terms aur translations review karein.
+
+```powershell
+$py = '.\ml\translation\artifacts\lab-env\Scripts\python.exe'
+$root = 'ml/translation/artifacts'
+$env:PYTHONUTF8 = '1'
+& $py -m ml.translation.lab.prepare --output "$root/mix-v1" --qa 256 --opus en-ur en-fr ar-en --download
+& $py -m ml.translation.lab.training --examples "$root/mix-v1" --output "$root/gpt-mix-v1" --width 160 --layers 3 --vocab 2048 --context 1024 --include-chat --documents 160 --epochs 1 --test
+& $py -m ml.translation.lab.preferences --model "$root/gpt-mix-v1/sft/best" --output "$root/mix-dpo"
+```
+
+`prepare` passage ke saath sawal aur answer banata hai. Data ke hashes
+aur accepted counts ka record `manifest.json` mein milta hai. Validation
+aur test prompts separate rehte hain. Bare runs ke liye `--qa` aur
+`--documents` barha sakte hain. SQuAD passages ki length aur duplicate
+checks ki wajah se kam examples accept ho sakte hain. `--width`,
+`--layers` aur `--vocab` naya model banate waqt apply hote hain.
+Pehle RAM aur VRAM ka andaza lagayein. GPT-2 ke 24 layers aur width
+2048 mein sirf decoder blocks mein taqreeban 1.2 billion parameters
+honge. Yeh configuration is CPU run mein train nahi hui.
+
+### Feedback ke saath tuning
+
+`preferences` full assistant response ki log probability par DPO loss
+lagata hai. Default mein reviewed examples ke references aur jaan boojh
+kar mismatched responses se synthetic exercise hoti hai. Apne reviewed
+pairs use karne ke liye `--reviewed path/to/preferences.jsonl` aur naya
+`--output` dein. Har prompt unique aur dono splits maujood hone chahiye.
+
+```jsonl
+{"split":"train","reviewed":true,"message":"Say hello","chosen":"Hello!","rejected":"Goodbye."}
+{"split":"validation","reviewed":true,"message":"Thank the team","chosen":"Thank you, team.","rejected":"I will start tomorrow."}
+```
+
+Local files mein identifiers aur private messages na daalein. Training
+ke liye live chats automatically collect nahi hoti. Adapter ki validation
+`preferences.json` mein check karein. Naya adapter automatically deploy
+nahi hota. CUDA-enabled PyTorch ke saath preferences aur encoder ke liye
+`--device cuda` available hai. SFT mein Trainer device select karta hai.
+
 ## Django aur FastAPI par local checks
 
 Django ke liye pehle [project setup](../../../README.md) aur migrations

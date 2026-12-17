@@ -91,8 +91,8 @@ def run(args):
     else:
         train_texts = texts + [t for row in splits["train"] for t in
                                [row["response"], *(m["content"] for m in row["messages"])]]
-        tok = tokenizer_for(train_texts)
-        model = causal(args.family, len(tok), args.context)
+        tok = tokenizer_for(train_texts, vocab_size=args.vocab)
+        model = causal(args.family, len(tok), args.context, args.width, args.layers)
     if not tok.chat_template or tok.eos_token_id is None:
         raise ValueError("SFT needs a tokenizer with a chat template and EOS")
     limit = min(model.config.max_position_embeddings, args.context)
@@ -128,6 +128,9 @@ def main():
     cli.add_argument("--output", type=Path, required=True)
     cli.add_argument("--examples", type=Path, default=ROOT / "examples")
     cli.add_argument("--family", choices=FAMILIES, default="gpt2")
+    cli.add_argument("--width", type=int, default=64, help="Hidden size for new models")
+    cli.add_argument("--layers", type=int, default=2, help="Decoder blocks for new models")
+    cli.add_argument("--vocab", type=int, default=768, help="Target byte BPE vocabulary size")
     cli.add_argument("--base", help="Local or Hugging Face causal model and tokenizer for continued training")
     cli.add_argument("--mode", choices=["full", "lora", "prefix", "prompt"], default="full")
     cli.add_argument("--precision", choices=["fp32", "bf16", "fp16"], default="fp32")
@@ -149,6 +152,10 @@ def main():
     cli.add_argument("--accumulate", type=int, default=2)
     cli.add_argument("--documents", type=int, default=64)
     args = cli.parse_args()
+    if args.width < 8 or args.width % 8 or args.layers < 1 or args.vocab < 265:
+        cli.error("Use a positive width divisible by eight, at least one layer and vocabulary >= 265")
+    if args.base and (args.width, args.layers, args.vocab) != (64, 2, 768):
+        cli.error("A saved base supplies its own dimensions and tokenizer")
     if min(args.lr, args.epochs, args.batch, args.documents, args.accumulate) <= 0 or args.context < 32:
         cli.error("Use positive settings and context >= 32")
     if args.resume and not args.skip_pretrain:

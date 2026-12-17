@@ -11,6 +11,7 @@ from ml.translation.runtime import TransformersRuntime
 
 
 class LabIntegrationTests(TestCase):
+    @patch.dict("os.environ", {"ASTER_VECTOR_SEARCH": "0"})
     def test_huggingface_model_keeps_the_live_retrieval_path(self):
         model = TransformersRuntime("local-test")
         with patch("apps.translation.views.default_runtime", return_value=model), patch(

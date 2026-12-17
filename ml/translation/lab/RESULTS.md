@@ -1,5 +1,31 @@
 # Aster lab ke CPU results
 
+## Multilingual training aur hybrid retrieval
+
+16–17 December 2026 ke run mein SQuAD train ke 87,590 usable questions
+aur 18,896 passages se 3,145,728 parameter encoder train hua. Teen epochs
+mein validation MRR@5 par doosra epoch select hua. 1,455 validation
+questions par dense recall@5 44.60% se 65.57% hua.
+
+1,655 held-out questions par dense retrieval ne 350 passages mein se sahi
+passage 46.95% dafa pehle aur 74.50% dafa top 5 mein dhoonda. Hybrid
+evaluation mein unhi articles ke 387 chunks par recall@1 83.99% aur
+recall@5 96.07% tha. Main snapshot ke 23,492 chunks par ye score measure
+nahi hua. Yeh numbers final jawab ki accuracy nahi batate.
+
+GPT-2 ka naya CPU run random weights se shuru hua. 1,419,680 parameters,
+160 pretraining documents aur 516 supervised examples use hue. In mein
+236 passage questions, OPUS-100 ke 69 English–Urdu, 89 English–French,
+92 Arabic–English examples aur 30 reviewed examples shamil the.
+Ek SFT epoch mein 129 optimizer steps hue. Validation loss 6.1452 aur
+test ke 152 answer tokens par loss 6.0460 tha. Vocabulary change hui
+is liye perplexity ka seedha muqabla purane model se nahi karna chahiye.
+Validation exact match 0/8 tha. Synthetic DPO ke 17 pairs ke baad bhi
+preferred answers 5/8 rahe. Validation loss 0.6931 se 0.6946 hua.
+Naya decoder aur adapter default chat mein activate nahi kiye gaye.
+
+## Initial training lab
+
 16 December 2026 ko Windows par Python 3.13, PyTorch 2.9.1 CPU, Transformers
 4.57.6, Datasets 4.8.5, PEFT 0.18.1 aur TRL 0.26.2 use hue. Training seed
 7 tha. [Commands aur setup](README.md) repo root se chalte hain. Yeh chhote
