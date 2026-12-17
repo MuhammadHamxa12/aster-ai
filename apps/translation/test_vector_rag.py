@@ -8,6 +8,7 @@ from django.urls import reverse
 
 from ml.translation.freshness import CurrentAnswer
 from ml.translation.knowledge import Passage
+from ml.translation.live_sources import compose, public_question
 from ml.translation.prompt import WritingRequest
 from ml.translation.rag import local_answer
 from ml.translation.runtime import ModelError, ScratchRuntime, TransformersRuntime
@@ -80,6 +81,25 @@ class VectorTests(TestCase):
             self.assertIn("sunlight", generate.call_args.args[0].messages()[0]["content"])
             with self.assertLogs("ml.translation.rag"):
                 self.assertIn("sunlight", local_answer(job, model).text)
+
+    def test_unrelated_mentions_do_not_override_the_next_provider(self):
+        doc = Passage("State boundaries", "The state is bordered by a lake, rivers and nearby capital cities.",
+                      "https://example.org/geography")
+        build(self.path, [doc], self.encoder)
+        job = WritingRequest("What is the capital of the state?")
+        with patch("apps.translation.workspace.live_answer", return_value=CurrentAnswer("web result")):
+            self.assertEqual(verified_answer(job, ScratchRuntime()).text, "web result")
+
+    def test_relation_is_preserved_in_web_ranking(self):
+        query = public_question(WritingRequest("What is the capital of Pakistan?"))
+        wrong = Passage("Capital punishment in Pakistan", "Capital punishment is legal in Pakistan.",
+                        "https://example.org/wrong")
+        correct = Passage("Islamabad", "Islamabad is the capital of Pakistan.", "https://example.org/right")
+        historical = Passage("History", "Karachi was the capital of Pakistan.", "https://example.org/old")
+        self.assertIsNone(compose(query, [wrong, historical]))
+        past = public_question(WritingRequest("What was the capital of Pakistan?"))
+        self.assertEqual(compose(past, [correct, historical]).references[0][1], historical.url)
+        self.assertEqual(compose(query, [wrong, correct]).references[0][1], correct.url)
 
     def test_long_chunks_and_missing_or_corrupt_snapshot(self):
         self.assertTrue(all(len(chunk) <= 1100 for chunk in chunks(Passage("Long", "abc. "*1500, self.note.url))))
