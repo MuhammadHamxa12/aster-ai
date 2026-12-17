@@ -82,8 +82,12 @@ def build(path, source, encoder=ENCODER):
         raise ValueError("Incompatible encoder")
     path.parent.mkdir(parents=True, exist_ok=True)
     seen = set()
-    with tempfile.TemporaryDirectory(dir=path.parent) as folder:
-        temp = Path(folder) / "index.sqlite3"
+    # On Windows a private TemporaryDirectory gives its files an owner-only
+    # ACL that survives a move. Inherit the destination folder's permissions.
+    handle, name = tempfile.mkstemp(dir=path.parent, suffix=".sqlite3")
+    os.close(handle)
+    temp = Path(name)
+    try:
         with closing(connect(temp)) as db, db:
             db.executescript(f"""
                 CREATE TABLE encoder (weights BLOB NOT NULL);
@@ -112,6 +116,8 @@ def build(path, source, encoder=ENCODER):
                 raise ValueError("No passages to index")
             db.execute("INSERT INTO lexical(lexical) VALUES ('optimize')")
         temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
     return len(seen)
 
 

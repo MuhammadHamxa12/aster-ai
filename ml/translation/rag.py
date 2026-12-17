@@ -7,7 +7,7 @@ from dataclasses import replace
 
 from .embeddings import words
 from .freshness import CurrentAnswer
-from .knowledge import ROADMAP
+from .knowledge import DEFINITION_PREFIX, DEFINITION_SUFFIX, ROADMAP
 from .live_sources import USAGE_CUES, public_question
 from .runtime import ModelError, TransformersRuntime
 from .vector_db import database_path, search
@@ -15,9 +15,10 @@ from .vector_db import database_path, search
 logger = logging.getLogger(__name__)
 
 
-def evidence(query, passages):
+def evidence(query, passages, *, definition=False):
     """Require coverage of the question in text, not just a high vector score."""
-    wanted = set(words(" ".join(query.words)))
+    topic = words(" ".join(query.words))
+    wanted = set(topic)
     if not wanted:
         return ()
     context = set(words(" ".join(query.context)))
@@ -32,7 +33,19 @@ def evidence(query, passages):
         if not wanted <= body | title or len(wanted & body) < max(1, len(wanted)*.6):
             continue
         sentences = re.split(r"(?<=[.!?۔])\s+", passage.text)
-        scores = [len(wanted & set(words(sentence))) for sentence in sentences]
+        scores = []
+        for sentence in sentences:
+            tokens = words(sentence)
+            # A mention in a list of unrelated things is not a definition.
+            # Require a matching title or a contiguous subject with a predicate.
+            if definition and not wanted <= title:
+                phrase = " ".join(topic)
+                text = " ".join(tokens)
+                predicate = re.search(r"\b(?:is|are|means?|refers? to|called)\b", sentence, re.I)
+                if not (text.startswith(phrase + " ") or (predicate and text.endswith(" " + phrase))):
+                    scores.append(0)
+                    continue
+            scores.append(len(wanted & set(tokens)))
         index = max(range(len(scores)), key=scores.__getitem__)
         if scores[index] < max(1, len(wanted)*.55):
             continue
@@ -64,7 +77,11 @@ def local_answer(job, runtime):
     except (OSError, sqlite3.Error, ValueError, ImportError, AttributeError):
         logger.warning("Vector lookup unavailable. Check sqlite-vec and rebuild the snapshot.", exc_info=True)
         return None
-    sources = evidence(query, rows)
+    message = job.text.casefold().strip(" ?!.")
+    definition = query.intent == "background" and bool(
+        DEFINITION_PREFIX.match(message) or DEFINITION_SUFFIX.search(message)
+    )
+    sources = evidence(query, rows, definition=definition)
     if not sources:
         return None
     # The tiny default decoder cannot reliably paraphrase passages. An operator

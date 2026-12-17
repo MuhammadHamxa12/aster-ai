@@ -81,6 +81,14 @@ class VectorTests(TestCase):
             with self.assertLogs("ml.translation.rag"):
                 self.assertIn("sunlight", local_answer(job, model).text)
 
+    def test_unrelated_mentions_do_not_override_the_next_provider(self):
+        doc = Passage("State boundaries", "The state is bordered by a lake, rivers and nearby capital cities.",
+                      "https://example.org/geography")
+        build(self.path, [doc], self.encoder)
+        job = WritingRequest("What is the capital of the state?")
+        with patch("apps.translation.workspace.live_answer", return_value=CurrentAnswer("web result")):
+            self.assertEqual(verified_answer(job, ScratchRuntime()).text, "web result")
+
     def test_long_chunks_and_missing_or_corrupt_snapshot(self):
         self.assertTrue(all(len(chunk) <= 1100 for chunk in chunks(Passage("Long", "abc. "*1500, self.note.url))))
         self.path.write_bytes(b"corrupt")
