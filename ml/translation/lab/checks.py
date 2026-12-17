@@ -1,4 +1,5 @@
 """Run with python -m unittest ml.translation.lab.checks in the lab environment."""
+import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,6 +15,8 @@ from .experiments import pass_at_k, rouge_l
 from .systems import systems_checks
 from .feedback import metrics
 from .models import causal
+from .preferences import margin, pairs
+from .prepare import parallel, qa_rows
 
 
 class LabChecks(unittest.TestCase):
@@ -100,3 +103,41 @@ class LabChecks(unittest.TestCase):
 
         response = TestClient(app).post("/intent", json={"text": "hello"})
         self.assertEqual(response.status_code, 401)
+
+    def test_explicit_feedback_requires_review_and_independent_validation(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "pairs.jsonl"
+            row = dict(message="Give me a greeting", chosen="Hello", rejected="Bye", split="train")
+            path.write_text(json.dumps(row))
+            with self.assertRaisesRegex(ValueError, "reviewed"):
+                pairs(path)
+            row["reviewed"] = True
+            validation = dict(row, split="validation")
+            path.write_text(json.dumps(row) + "\n" + json.dumps(validation))
+            with self.assertRaisesRegex(ValueError, "Duplicate"):
+                pairs(path)
+            validation["message"] = "Say hello to the team"
+            path.write_text(json.dumps(row) + "\n" + json.dumps(validation))
+            self.assertEqual(len(pairs(path)["validation"]), 1)
+
+    def test_preference_margin_changes_sign_on_swap(self):
+        model = causal("gpt2", 32, 64, 32, 1).eval()
+        rows = [dict(input_ids=[1, 4, 5, 2], labels=[-100, -100, 5, 2]),
+                dict(input_ids=[1, 4, 2], labels=[-100, -100, 2])]
+        forward = margin(model, batch_examples(rows, 0))
+        reverse = margin(model, batch_examples(rows[::-1], 0))
+        torch.testing.assert_close(forward, -reverse)
+
+    def test_public_training_rows_are_filtered(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "data.json"
+            data = [{"row_idx": i, "row": {"translation": {"en": value, "fr": "Bonjour"}}}
+                    for i, value in enumerate(("Hello", "user@example.test", "<html>"))]
+            path.write_text(json.dumps({"rows": data}))
+            rows = list(parallel(path, "en-fr", False))
+            self.assertEqual([row["translation"] for row in rows], ["Bonjour"])
+            paragraph = {"context": "Bees make honey.", "qas": [
+                {"question": "What do bees make?", "answers": [{"text": text}]} for text in ("milk", "honey")
+            ]}
+            path.write_text(json.dumps({"data": [{"paragraphs": [paragraph]}]}))
+            self.assertEqual([row["response"] for row in qa_rows(path, 2)], ["honey"])
