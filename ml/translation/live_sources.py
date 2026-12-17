@@ -99,6 +99,7 @@ class SearchQuery:
     recent: bool = False
     outcome: bool = False
     context: tuple[str, ...] = ()
+    relation: str = ""
 
 
 @dataclass(frozen=True)
@@ -190,7 +191,15 @@ def public_question(job):
         words = ACRONYM_EXPANSIONS.get(words[0], words)
     if not words:
         return None
-    return SearchQuery(words, intent, roman, detail, fresh, year, recent, bool(OUTCOME_REQUEST.search(subject)), context)
+    # Preserve a relation discarded by stop-word removal, e.g. "author of X".
+    relation = ""
+    if not fresh and intent == "background" and re.match(r"^(?:what|who) (?:is|was) ", subject, re.I):
+        left, separator, right = topic.casefold().partition(" of ")
+        if separator and public_terms(left) and public_terms(right) and public_terms(left) + public_terms(right) == words:
+            verb = subject.casefold().split()[1]
+            relation = " ".join((verb, "the", *public_terms(left), "of", *public_terms(right)))
+    return SearchQuery(words, intent, roman, detail, fresh, year, recent, bool(OUTCOME_REQUEST.search(subject)),
+                       context, relation)
 
 
 def fetch(endpoint, params, headers=None):
@@ -346,7 +355,8 @@ def retrieve(query):
     if query.fresh:
         providers.append((news_for_query, (query,)))
     else:
-        providers.append((wiki_passages, (query.words, query.detail or query.intent == "applications")))
+        wiki_terms = tuple(query.relation.split()[2:]) if query.relation else query.words
+        providers.append((wiki_passages, (wiki_terms, query.detail or query.intent == "applications")))
         if WEB_TOPIC.search(" ".join(query.words)):
             providers.append((mdn_passages, (query.words, time_bucket)))
     scoped_words = tuple(dict.fromkeys((*query.words, *query.context)))[:14]
@@ -390,6 +400,8 @@ def compose(query, passages):
     ranked = []
     for order, (position, features, _) in enumerate(candidates):
         passage = passages[position]
+        if query.relation and not supports_relation(query, passage.text):
+            continue
         title_words = {stem(word) for word in public_terms(passage.title)}
         body_words = {stem(word) for word in public_terms(passage.text)}
         if not words <= title_words | body_words or len(words & body_words) < max(1, (len(words) + 1) // 2):
@@ -431,6 +443,15 @@ def compose(query, passages):
     return CurrentAnswer(f"{title}\n\n" + "\n\n".join(sections), tuple(references))
 
 
+def supports_relation(query, text):
+    verb, _, topic = query.relation.split(" ", 2)
+    left, right = topic.split(" of ", 1)
+    # Allow a qualifier between the attribute and "of". Require the
+    # requested tense and a whole object, in either sentence order.
+    phrase = re.escape(left) + r"(?: \w+)? of (?:the )?" + re.escape(right)
+    return bool(re.search(rf"\b(?:{verb} (?:the )?{phrase}|{phrase} {verb})\b", text, re.I))
+
+
 def related_sources(query, passages):
     topic = tuple(stem(word) for word in query.words if not YEAR.fullmatch(word))
     words = set(topic)
@@ -438,6 +459,8 @@ def related_sources(query, passages):
         return None
     matches = []
     for passage in passages:
+        if query.relation and not supports_relation(query, passage.title + " " + passage.text):
+            continue
         title = {stem(word) for word in public_terms(passage.title)}
         body_tokens = tuple(stem(word) for word in public_terms(passage.text))
         body = set(body_tokens)

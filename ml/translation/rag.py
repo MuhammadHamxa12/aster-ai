@@ -8,7 +8,7 @@ from dataclasses import replace
 from .embeddings import words
 from .freshness import CurrentAnswer
 from .knowledge import DEFINITION_PREFIX, DEFINITION_SUFFIX, ROADMAP
-from .live_sources import USAGE_CUES, public_question
+from .live_sources import USAGE_CUES, public_question, supports_relation
 from .runtime import ModelError, TransformersRuntime
 from .vector_db import database_path, search
 
@@ -38,11 +38,14 @@ def evidence(query, passages, *, definition=False):
             tokens = words(sentence)
             # A mention in a list of unrelated things is not a definition.
             # Require a matching title or a contiguous subject with a predicate.
-            if definition and not wanted <= title:
+            if query.relation:
+                if not supports_relation(query, sentence):
+                    scores.append(0)
+                    continue
+            elif definition and not wanted <= title:
                 phrase = " ".join(topic)
                 text = " ".join(tokens)
-                predicate = re.search(r"\b(?:is|are|means?|refers? to|called)\b", sentence, re.I)
-                if not (text.startswith(phrase + " ") or (predicate and text.endswith(" " + phrase))):
+                if not text.startswith(phrase + " "):
                     scores.append(0)
                     continue
             scores.append(len(wanted & set(tokens)))
