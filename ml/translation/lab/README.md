@@ -131,7 +131,8 @@ $env:TRANSLATION_LOAD_IN_4BIT = '0'
 [Workspace kholein](http://127.0.0.1:8010/translate/). Adapter ke liye
 `TRANSLATION_HF_MODEL` mein matching base aur `TRANSLATION_ADAPTER` mein
 adapter ka folder dein. HF offline mode sirf Hub par apply hota hai.
-Web lookup band karne ke liye `ASTER_LIVE_SOURCES=0` rakhein.
+General web search aur release notes band karne ke liye `ASTER_LIVE_SOURCES=0`
+rakhein. Package registry checks phir bhi internet use kar sakte hain.
 Authenticated GET `/translate/workspace/orders/<uuid>/` apne order ki promised
 delivery aur item count Django database se parhta hai. Refund field maujood
 nahi hai is liye status `unknown` hai. Yeh alag read-only endpoint hai.

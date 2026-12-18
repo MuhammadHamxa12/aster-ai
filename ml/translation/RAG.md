@@ -77,6 +77,7 @@ excerpt for a single passage. URLs are citations and are not fetched during
 import. Only configure `ASTER_VECTOR_DB` to point to a trusted local database.
 
 Set `ASTER_VECTOR_SEARCH=0` to disable this retrieval step. Set
-`ASTER_LIVE_SOURCES=0` to disable external topic searches. A missing vector
+`ASTER_LIVE_SOURCES=0` to disable general web searches and release notes.
+Package registry checks can still make network requests. A missing vector
 database leaves the existing answer routes available. sqlite-vec requires
 SQLite extension loading and FTS5. No separate database server is needed.

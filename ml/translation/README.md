@@ -4,6 +4,8 @@ The workspace stores chats in Django. New Chat starts a separate draft and
 reloading a saved chat restores its messages. The default Aster Scratch model
 is a small CPU experiment with a 320-token context and limited answer quality.
 It includes recent turns and source text when they fit its context window.
+See the [runtime overview](../../README.md#how-answers-work), [CPU results](lab/RESULTS.md)
+and [RLHF status](../../README.md#human-feedback-and-rlhf).
 
 ## Train Aster from scratch
 
@@ -18,7 +20,7 @@ manual backpropagation, and Adam. Pretraining uses Wikipedia passages from
 [SQuAD 1.1](https://rajpurkar.github.io/SQuAD-explorer/) (CC BY-SA 4.0).
 Supervised instruction training uses human-written SQuAD questions, the repo's
 reviewed writing examples, and optionally a local snapshot of official software
-releases. Reference answers are excluded from the prompt loss. Article and
+releases. The trainer masks prompt tokens and scores the response and end token. Article and
 release categories are split before sampling. The trainer selects each phase's
 checkpoint on its validation split and evaluates the final model on held-out prompts.
 
@@ -60,6 +62,11 @@ Requests for foundations examples and formulas can show individual reviewed
 topics or expand the foundations section of the roadmap.
 
 ### Live public sources
+
+For eligible stable topics, Scratch and Transformers first check a local
+[vector and keyword index](RAG.md) when one is available. The default
+response shows linked excerpts. A Transformers checkpoint can use these
+passages for generation with `ASTER_RAG_GENERATE=1`.
 
 For eligible factual questions, the local RAG pipeline removes query filler,
 separates the topic from the question intent, and retrieves candidate passages.
@@ -114,9 +121,10 @@ Reviewed explanations are available for selected topics. General source extracts
 can be in English when the question is in Roman Urdu. Wikipedia extracts link
 to the article and follow [Wikipedia's text licensing terms](https://en.wikipedia.org/wiki/Wikipedia:Copyrights).
 
-Set `ASTER_LIVE_SOURCES=0` to disable public web and release-note lookups. Requests send
-extracted topic terms. Full conversation history and training examples stay
-local. If Scratch abstains or cannot fit a prompt
+Set `ASTER_LIVE_SOURCES=0` to disable general web and release-note lookups.
+Package registry checks run independently. General searches send extracted
+topic terms. A remote model can receive conversation context.
+If Scratch abstains or cannot fit a prompt
 and there is no source answer, the workspace asks for clarification in the chat.
 
 The CPU reference run trained 86,917 parameters. Its pretraining validation
@@ -172,23 +180,24 @@ runtime. The existing `TRANSLATION_OLLAMA_URL` selects the inference server.
 
 ## Real-data source ranking
 
-Aster AI can retrieve a public reference passage for a factual question and give
-it to the local Qwen model as context. The chat shows a source link when a
-passage is supplied. The model handles open-ended requests directly and can
-answer in Roman Urdu. Its reference collection is a local snapshot.
+Aster AI can supply a public reference passage to the selected model.
+This fallback uses a local snapshot and a separate lexical ranker. The
+chat shows a source link when a passage is supplied. Scratch is the default.
 
 The trained ranker uses six retrieval features and pairwise logistic loss to
 learn which passages answer real, human-written SQuAD questions. Articles were
 split into 33 training, 7 validation, and 8 test groups before creating training
-pairs. On this local split, 7,460 training questions yielded 81,106
-positive–negative comparisons. On 1,655 held-out questions, top-1 passage
-accuracy increased from 85.44% to 87.85% and MRR@12 from 0.9014 to 0.9168.
+pairs. The saved run included 7,460 SQuAD training questions and 300
+release questions with 84,410 positive–negative comparisons in total.
+On 1,655 held-out SQuAD questions, top-1 passage accuracy increased
+from 85.44% to 87.79% and MRR@12 from 0.9014 to 0.9163.
 These metrics score retrieval of the answer-bearing passage. The optional Qwen
 generator uses its pretrained checkpoint unless you supply a custom adapter
 from the separate CUDA workflow below.
 [SQuAD dataset and license](https://rajpurkar.github.io/SQuAD-explorer/)
 
-From PowerShell in the project root, you can reproduce the run.
+From PowerShell in the project root, train the ranker as follows. It includes
+release history when a snapshot is present. Scores can change with the snapshot.
 
 ```powershell
 curl.exe -fL https://rajpurkar.github.io/SQuAD-explorer/dataset/dev-v1.1.json -o ml/translation/artifacts/squad-dev-v1.1.json
@@ -226,9 +235,10 @@ SQuAD. Release-date questions are derived from the official metadata, and the
 release data is split by project for training and evaluation. Historical
 release passages can support questions about a specified version.
 
-> Qwen3-4B-Instruct-2507 is the July 2025 pretrained checkpoint used for
-> generation. The 2026 update covers the retrieval index, the passage ranker,
-> and live registry checks. Fine-tuning the Qwen checkpoint uses the CUDA workflow below.
+> The default runtime uses Aster Scratch. Qwen3-4B-Instruct-2507 is an
+> optional pretrained checkpoint. The lab also trains a much smaller Qwen3
+> architecture from random weights. Live registry checks do not change
+> the weights of any of these models.
 
 To refresh the snapshots and retrain the local ranker, run the following in
 PowerShell with access to the public registries.
@@ -273,7 +283,8 @@ These instructions apply when selecting the optional pretrained Ollama backend.
    has been pulled. Each message accepts up to 4,000 characters.
 
 If this workspace already contains the portable Ollama executable and weights
-under `ml/translation/artifacts/runtime`, run `manage.py runworkspace` directly.
+under `ml/translation/artifacts/runtime`, select `TRANSLATION_BACKEND=ollama`
+before running `manage.py runworkspace`.
 It reuses an Ollama server already listening on the default local endpoint, or
 starts the portable installation when available. It checks the configured
 model before starting Django. For a custom `TRANSLATION_OLLAMA_URL`, start
