@@ -1,9 +1,279 @@
 # Aster AI
 
-Aster AI is a local Django chatbot and project workspace. Its default backend
-uses a small experimental Transformer trained from scratch with NumPy.
-This repository also includes an order API and an ML inference service.
-See the [contribution workflow](CONTRIBUTING.md) for branches and pull requests.
+Aster AI is a Django chat workspace for questions, writing, translation and
+project-based conversations. **Aster Scratch** is the default local neural
+network. The app can also answer from reviewed notes, a local search index
+and live public sources. Both the search and the decoder have limitations.
+
+[Run locally](#run-aster-ai) · [How answers work](#how-answers-work) ·
+[Training guide](#model-training) · [Results](#what-the-tests-measure) ·
+[RLHF status](#human-feedback-and-rlhf) · [Remaining work](#remaining-work)
+
+## Run Aster AI
+
+From the repository root in PowerShell, for an existing installation with a
+trained Scratch checkpoint, run the following command.
+
+```powershell
+.\.venv\Scripts\python.exe manage.py runworkspace
+```
+
+Open [Aster AI](http://127.0.0.1:8000/translate/). Stop with Ctrl+C. To use
+a different port, append `127.0.0.1:8010` to the command. Restart after
+changing settings or checkpoints. This command starts a development server.
+
+### First checkout on Windows
+
+Git excludes training data downloads, generated weights, vector databases,
+local chat history and virtual environments. The default runtime needs its
+own weights before startup. These commands create the environment, database
+and a fresh CPU checkpoint. Use Python 3.13 for compatibility with the
+separate training lab. The chat app needs neither Ollama nor an API key.
+
+```powershell
+py -3.13 -m venv .venv
+$py = '.\.venv\Scripts\python.exe'
+& $py -m pip install -r requirements.txt
+& $py manage.py migrate
+$artifacts = 'ml/translation/artifacts'
+New-Item -ItemType Directory -Force -Path $artifacts | Out-Null
+Invoke-WebRequest -UseBasicParsing -Uri 'https://rajpurkar.github.io/SQuAD-explorer/dataset/dev-v1.1.json' -OutFile "$artifacts/squad-dev-v1.1.json"
+$env:OPENBLAS_NUM_THREADS = '1'
+$env:TRANSLATION_BACKEND = 'scratch'
+& $py -m ml.translation.train_scratch
+& $py manage.py runworkspace
+```
+
+This minimal run uses the dev corpus and local examples. The measured run
+also included a dated release snapshot. See [Scratch training](ml/translation/README.md#train-aster-from-scratch)
+for that option. Use a new output directory for later experiments.
+For the trained search index, follow [vector database setup](ml/translation/RAG.md).
+
+## How answers work
+
+The [browser UI](apps/translation/templates/translation/workspace.html) and
+[JavaScript client](static/js/translation.js) share the
+[Django workspace](apps/translation/workspace.py). The historical route
+`/translate/` serves the whole chatbot.
+
+- Start a chat, search titles and messages with Ctrl+K or Command+K, pin,
+  rename, archive, restore, delete or export a chat as Markdown. Create,
+  rename or remove projects and move conversations between them. Deleting
+  a project keeps its chats. Archived chats are read-only until restored.
+- Django saves messages, sources, reply state and project membership. Anonymous
+  history belongs to the browser session. Signed-in users have separate
+  workspaces. History is paginated. New chats start with separate context.
+- Copy formatted replies, retry a failed request or ask again. The server
+  checks request IDs and limits concurrent generation per chat. The Ollama
+  backend supports NDJSON streaming and stopping a partial reply. Scratch
+  and Transformers return complete responses.
+- The UI accepts up to 4,000 characters. The prompt builder considers up to
+  three recent turns within a 4,000-character history budget. Models have
+  smaller or different token limits. Scratch's 320-position checkpoint
+  reserves 96 positions for generation, leaving at most 221 UTF-8 bytes
+  for the current prepared text. Urdu may consume several bytes per character.
+  Older turns and supporting excerpts only fit when space remains.
+
+### Request routing
+
+1. [Prompt handling](ml/translation/prompt.py) recognizes explicit translation
+   requests, including supported Roman Urdu instructions. Other requests use
+   the general writing prompt. Structured translation requests go to the model.
+2. Chat checks [release notes](ml/translation/release_notes.py). Scratch and
+   Transformers can serve reviewed lessons, roadmaps, definitions and
+   [registry checks](ml/translation/freshness.py). The optional Ollama route
+   uses release and registry checks before its model path.
+3. For eligible stable questions, [local retrieval](ml/translation/rag.py)
+   searches the public snapshot. The default response is a linked excerpt.
+   With Transformers and `ASTER_RAG_GENERATE=1`, retrieved passages enter
+   the generation prompt. A model error falls back to the excerpts.
+4. When appropriate, [live lookup](ml/translation/live_sources.py) searches
+   Wikimedia, MDN, Mwmbl, Google News RSS or optional Brave. It can reuse a
+   prior public topic, correct spelling, inspect [page sections](ml/translation/web_pages.py)
+   and rank lists or excerpts. Recent queries skip the static vector index.
+   Registry checks cache results for five minutes and can label a saved
+   result verified within 24 hours. Related links alone do not verify a claim.
+5. If earlier routes have no answer, [passage ranking](ml/translation/knowledge.py)
+   can add a local reference before [model inference](ml/translation/runtime.py).
+   Scratch can decline an incomplete or low-confidence reply. A source link
+   identifies the evidence supplied. It cannot guarantee the answer is correct.
+
+### Chat API
+
+Use Django session cookies and CSRF protection for writes. The
+[route definitions](apps/translation/urls.py) use the `/translate/` prefix.
+
+| Route under `/translate/` | Purpose |
+| --- | --- |
+| `api/` | POST `{"message":"Explain supervised learning"}` with optional history, or structured translation fields. This endpoint does not create a saved chat. |
+| `workspace/chats/` and `workspace/chats/<id>/` | Create, list, search, read, update and delete chats. |
+| `workspace/chats/<id>/reply/`, `stop/` and `export/` | Send a message with a unique request ID, stop a reply or download Markdown. |
+| `workspace/projects/` and `workspace/projects/<id>/` | List, create, rename and delete projects. |
+| `workspace/orders/<id>/` | Read the signed-in owner's item count and promised delivery date. Refund status is unknown. This separate database read does not send orders to the model. |
+
+### Configuration and data boundaries
+
+Set process environment variables before startup. [.env.example](.env.example)
+lists the names. Keep tokens and local databases out of Git.
+
+| Setting | Behavior |
+| --- | --- |
+| `TRANSLATION_BACKEND` | `scratch` by default. `transformers` and `ollama` are explicit alternatives. |
+| `ASTER_MODEL_CHECKPOINT` | Scratch weights, normally `ml/translation/artifacts/aster-scratch/weights.npz`. |
+| `ASTER_VECTOR_SEARCH`, `ASTER_VECTOR_DB` | Local search defaults on if the snapshot exists. The default path ends in `knowledge/passages.sqlite3`. |
+| `ASTER_RAG_GENERATE` | Defaults off. Only affects the Transformers local vector answer path. |
+| `ASTER_LIVE_SOURCES`, `ASTER_GENERAL_WEB` | Set the first to 0 to disable general web and release-note searches. Set the second to 0 to disable Mwmbl. Registry checks are independent. |
+| `ASTER_BRAVE_API_KEY`, `ASTER_MWMBL_API_KEY` | Optional server-side search credentials. |
+| `TRANSLATION_HF_MODEL`, `TRANSLATION_ADAPTER`, `TRANSLATION_LOAD_IN_4BIT` | Set an explicit local model path for your own checkpoint. Otherwise Transformers defaults to the pretrained Qwen3-4B identifier. The optional adapter must match its base. Four-bit loading needs CUDA. |
+| `TRANSLATION_OLLAMA_MODEL`, `TRANSLATION_OLLAMA_URL`, `TRANSLATION_TIMEOUT` | [Optional Ollama setup](ml/translation/README.md#windows-par-app-chalana). A remote URL sends prompts and context to that server. |
+
+Live lookup can send extracted terms to third parties. Avoid including
+private material in search questions. Local model selection alone does
+not guarantee offline operation. The vector snapshot is shared across
+users. Only import reviewed public documents. Chat history stays separate
+from the index and does not automatically update model weights.
+
+## Model training
+
+### Aster Scratch
+
+[Scratch training](ml/translation/train_scratch.py) initializes a 64-wide
+[NumPy Transformer](ml/translation/train_cpu_demo.py) from random weights.
+It uses [UTF-8 byte tokens](ml/translation/scratch_model.py), learned token
+and position embeddings, masked self-attention, softmax, a ReLU feed-forward
+layer, residual connections and an output projection. Manual backpropagation
+and Adam update weights using next-token cross-entropy.
+
+The recorded 86,917-parameter run used 384 public passages for pretraining.
+Instruction tuning used 384 SQuAD questions, 300 release questions and
+30 writing or chat examples repeated for balance, giving 1,044 training
+rows. Only response targets contribute to instruction loss. Validation
+selected pretraining epoch 3 and instruction epoch 1. The trainer saves
+`weights.npz` and `report.json`. See [resume and compare](ml/translation/README.md#train-and-compare-a-new-checkpoint)
+for reviewed examples and larger context windows.
+
+### Retrieval models and vector database
+
+- [Encoder training](ml/translation/train_encoder.py) uses 87,590 usable
+  questions and 18,896 passages. Queries and passages share a 32,768 × 96
+  embedding table. Words and character four-grams map to buckets. Contrastive
+  learning uses other passages in each batch as negatives. SparseAdam
+  updates the 3,145,728 parameters. Validation MRR@5 selected epoch 2 of 3.
+- [Index building](ml/translation/vector_db.py) splits and deduplicates
+  documents, stores embeddings with text and source URLs, then replaces the
+  snapshot. SQLite FTS5 ranks keywords with BM25. sqlite-vec ranks vectors
+  by cosine distance. Reciprocal rank fusion combines candidates before
+  term, sentence and intent checks. The December build had 23,492 chunks.
+- [The separate passage ranker](ml/translation/train_ranker.py) uses six
+  features and pairwise logistic loss. The [Stack Overflow collector](ml/translation/collect_community.py)
+  and [ranker comparison](ml/translation/train_community.py) tested a candidate
+  on 117 accepted answers. Validation kept the previous weights. The
+  [release snapshot](ml/translation/README.md#current-versions-and-2026-data)
+  covers selected packages. Live retrieval does not retrain either model.
+
+After installing the [lab dependencies](ml/translation/lab/README.md#powershell-se-training)
+and downloading both SQuAD files as shown in the [index guide](ml/translation/RAG.md),
+run these from the project root. Stop the server during replacement on Windows.
+
+```powershell
+$lab = '.\ml\translation\artifacts\lab-env\Scripts\python.exe'
+$py = '.\.venv\Scripts\python.exe'
+& $lab -m ml.translation.train_encoder
+& $py -m ml.translation.vector_db
+& $py -m ml.translation.evaluate_rag
+& $py -m ml.translation.vector_db --query "What is botany?"
+```
+
+Without saved encoder weights the indexer uses an untrained projection.
+Rebuild after changing weights or adding documents. The app can still
+run without the vector database.
+
+### PyTorch and Hugging Face lab
+
+| Scope | Implemented and exercised |
+| --- | --- |
+| [Data preparation](ml/translation/lab/prepare.py) | SQuAD and OPUS-100 samples, reviewed English, Urdu and Roman Urdu examples, Arabic and French pairs. [Corpus checks](ml/translation/lab/corpus.py) cover duplicate templates, split leakage, padding and prompt masks. Tokenizer exercises cover byte BPE, WordPiece, Unigram and SentencePiece. |
+| [Training](ml/translation/lab/training.py) | Random initialization or an explicit base, full supervised fine-tuning, LoRA, prompt and prefix adapters, warmup, scheduling, clipping, gradient accumulation, TensorBoard, checkpoint selection and resume. |
+| [Neural network exercises](ml/translation/lab/basics.py) | Attention and gradient calculations, a small causal Transformer, learned and sinusoidal positions, memorization and unseen wording checks. |
+| [Architectures](ml/translation/lab/models.py) | Small GPT-2 and Qwen3 CPU runs. Short training exercises for BERT masked tokens, T5 span corruption and denoising, Llama, Falcon, Mistral and Mixtral. Includes MHA, MQA, GQA, RoPE, ALiBi, sliding windows, layer and RMS normalization, mixture of experts and distillation. |
+| [Optimization](ml/translation/lab/systems.py) | CPU checks for sparse attention, partitioned computations, weighted gradients, SGD, momentum, RMSprop, Adam, AdamW and Adafactor. |
+| [Inference and evaluation](ml/translation/lab/experiments.py) | KV cache, greedy, beam and sampled decoding, temperature, top-k, top-p, repetition penalty, exact match, BLEU, ROUGE-L and a pass@k utility. Intent metrics include precision, recall, F1 and accuracy. |
+| [Optional FastAPI service](ml/translation/lab/serve.py) | Token-protected local intent classification for pricing, support and unsubscribe. It has no account actions. |
+
+The [multilingual recipe](ml/translation/lab/README.md#bara-multilingual-training-run)
+trained a 1,419,680-parameter GPT-2 from scratch with 160 pretraining
+documents and 516 supervised rows. These included 236 passage questions,
+250 translation pairs and 30 reviewed examples. The model used three
+blocks, width 160, a 2,048-token vocabulary, 1,024 positions and 129 SFT
+optimizer steps. [Local serving instructions](ml/translation/lab/README.md#django-aur-fastapi-par-local-checks)
+show how to test a saved checkpoint separately.
+
+**Configured but unverified on this CPU machine** — CUDA, mixed precision,
+[QLoRA with NF4](ml/translation/train.py), gradient checkpointing on GPU,
+FlashAttention 2, distributed FSDP, DeepSpeed ZeRO-3 and
+[vLLM tensor, pipeline and expert parallelism](ml/translation/lab/vllm_probe.py).
+See [GPU experiments](ml/translation/lab/README.md#gpu-par-optional-experiments).
+
+## Human feedback and RLHF
+
+**Real human-feedback reinforcement learning (RLHF) remains pending.**
+The workspace does not collect human rankings or learn automatically from
+messages. A reviewed target answer for supervised training serves a
+different purpose from a human comparison of two model replies.
+
+- [Feedback exercises](ml/translation/lab/feedback.py) use synthetic intent
+  labels for one-token DPO, PPO with a learned reward and critic, GRPO with
+  verifiable rewards, AI-judged preferences and a short TRL DPO run.
+- [Full-response DPO](ml/translation/lab/preferences.py) can train a LoRA
+  adapter on [reviewed preference pairs](ml/translation/lab/README.md#feedback-ke-saath-tuning).
+  The recorded run paired reference replies with synthetic mismatches.
+  No human-ranked model comparison dataset was used.
+- A real feedback workflow still needs permission to use the data, privacy
+  review, independent human comparisons, reviewer agreement checks and a
+  held-out set. For reward-model-based RLHF, train and validate a reward model,
+  optimize the chat policy and compare it with the supervised baseline before
+  deployment. Keep a rollback checkpoint.
+
+## What the tests measure
+
+The [CPU results](ml/translation/lab/RESULTS.md) describe the December 2026
+runs. Retrieval, generation and software checks measure different things.
+
+| Check | Observed result | Interpretation |
+| --- | --- | --- |
+| [Hybrid search](ml/translation/evaluate_rag.py) | 83.99% recall@1 and 96.07% recall@5 on 1,655 questions over 387 held-out chunks | The expected passage appeared among the first five in 96.07% of cases. The full 23,492-chunk index and final responses were outside this benchmark. |
+| Scratch decoder | 0/9 writing, 0/64 SQuAD and 0/87 release exact matches | The decoder alone performed poorly. Other answer routes can return sourced text. |
+| Multilingual GPT-2 | 0/8 validation exact matches, test loss 6.046 on 152 answer tokens | The sample is small and exact match misses paraphrases. This checkpoint remains experimental. |
+| Synthetic DPO | 17 training pairs, 5/8 validation preferences before and after | No measured gain. The adapter stays optional. |
+| Software checks | 93 Django and 12 lab tests passed | These check behavior and numerical properties. They do not establish factual accuracy. |
+
+Run the suites from the repository root. The second command requires
+the separate lab environment.
+
+```powershell
+$env:ASTER_LIVE_SOURCES = '0'
+.\.venv\Scripts\python.exe manage.py test --settings=config.settings.test
+.\ml\translation\artifacts\lab-env\Scripts\python.exe -m unittest -v ml.translation.lab.checks
+$env:ASTER_LIVE_SOURCES = '1'
+```
+
+## Remaining work
+
+1. Improve answer quality with larger, licensed and reviewed multilingual
+   instruction data, especially Roman Urdu and multi-turn examples. Evaluate
+   unsupported questions, translation fidelity, factual errors and refusals.
+2. Measure end-to-end accuracy, freshness, source relevance and latency on
+   the full index. Include misses and provider outages. Expand the corpus
+   and validate updates independently before replacing the live snapshot.
+3. Build the human feedback and RLHF workflow above. No automatic retraining
+   from conversations or automatic deployment of chat checkpoints is active.
+4. Validate GPU training, memory limits, throughput and serving under load.
+   Billion-parameter training has not been run. A shared deployment also needs
+   access controls, rate limits, monitoring, backups and a tested rollback plan.
+
+The independent [delivery-risk service](#delivery-risk-data-preparation) uses
+its own model and datasets. It does not generate chat replies. See the
+[contribution workflow](CONTRIBUTING.md) for branches and pull requests.
 
 ## Directory structure
 
@@ -23,6 +293,13 @@ python-course/
 |   |   |-- migrations/
 |   |   |-- templates/core/
 |   |   `-- tests/
+|   |-- translation/
+|   |   |-- management/commands/
+|   |   |-- migrations/
+|   |   |-- templates/translation/
+|   |   |-- models.py
+|   |   |-- views.py
+|   |   `-- workspace.py
 |   `-- orders/
 |       |-- http/
 |       |-- integrations/
@@ -31,6 +308,12 @@ python-course/
 |       `-- tests/
 |-- inference/
 |-- ml/
+|   |-- translation/
+|   |   |-- examples/
+|   |   |-- lab/
+|   |   |-- RAG.md
+|   |   `-- README.md
+|   `-- delivery_risk/
 |-- config/
 |   |-- settings/
 |   |   |-- base.py
@@ -70,34 +353,12 @@ When adding a domain app, put it under `apps/`, register its app config, and inc
 
 ## Local setup on Windows
 
-Use Python 3.12 through 3.15 with SQLite 3.31 or newer. If a virtual environment is needed, create it with `python -m venv .venv`.
-
-```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe manage.py migrate
-.\.venv\Scripts\python.exe manage.py createsuperuser
-.\.venv\Scripts\python.exe manage.py runserver
-```
-
-Open [Django Admin](http://127.0.0.1:8000/admin/). Verify the scaffold with `manage.py check`. When tests are added, run `manage.py test --settings=config.settings.test` to use an in-memory database and email backend.
-
-## AI writing workspace
-
-See [Hybrid search and vector database](ml/translation/RAG.md) for index
-building, encoder training, evaluation, public document imports and local startup.
-
-The [PyTorch and Hugging Face training lab](ml/translation/lab/README.md)
-includes the Roman Urdu guide exercises, local checkpoints, reproducible
-training commands and a [record of CPU results](ml/translation/lab/RESULTS.md).
-Lab outputs stay outside Git. Selecting a different chat model is explicit.
-
-For chat, train the model with the [scratch training guide](ml/translation/README.md#train-aster-from-scratch),
-then run `manage.py runworkspace`. It checks the checkpoint before starting Django.
-
-Open `/translate/` for the Aster AI workspace. It saves chats in the database
-and includes project folders, pins, search, archive, and Markdown export.
-The scratch model is a CPU-scale experiment. The workspace also supports an
-explicitly configured [Ollama or Qwen fine-tuning workflow](ml/translation/README.md#windows-par-app-chalana).
+Follow [Run Aster AI](#run-aster-ai) for the workspace. For the administration
+and order APIs alone, install the root requirements and run migrations as
+above. Use `.\.venv\Scripts\python.exe manage.py createsuperuser`, then
+`.\.venv\Scripts\python.exe manage.py runserver` for [Django Admin](http://127.0.0.1:8000/admin/).
+The [workspace guide](ml/translation/README.md) covers additional CPU
+experiments, software release data and optional Ollama and CUDA workflows.
 
 ## Delivery risk data preparation
 
