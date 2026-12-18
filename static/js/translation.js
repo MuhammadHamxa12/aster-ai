@@ -651,13 +651,13 @@ async function readReply(chat, active, message, retry) {
           updateHeader();
         }
         run(refreshSidebar);
-      } else if (event.event === "delta") {
-        active.text += event.text;
+      } else if (event.event === "delta" || event.event === "checking_sources") {
+        if (event.event === "delta") active.text += event.text;
         if (view.id === chat.id) {
           const nearBottom = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 130;
           const pending = Array.from(thread.children).find((item) => item.dataset.requestId === active.requestId);
           const text = pending?.querySelector(".reply-text");
-          if (text) text.textContent = active.text;
+          if (text) text.textContent = event.event === "checking_sources" ? "Checking sources…" : active.text;
           if (nearBottom) scrollBottom();
         }
       } else if (event.event === "finished") {

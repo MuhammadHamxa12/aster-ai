@@ -33,16 +33,19 @@ PAGE_SIZE = 30
 def verified_answer(job, runtime):
     if answer := release_notes_answer(job):
         return answer
-    if not isinstance(runtime, (ScratchRuntime, TransformersRuntime)):
-        return current_answer(job)
-    if answer := lesson_answer(job) or roadmap_answer(job) or definition_answer(job):
+    local = isinstance(runtime, (ScratchRuntime, TransformersRuntime))
+    if local and (answer := lesson_answer(job) or roadmap_answer(job) or definition_answer(job)):
         return answer
     current = current_answer(job)
     if current and current.references:
         return current
+    if not local:
+        return current
+    if answer := live_answer(job):
+        return answer
     if not current and (answer := local_answer(job, runtime)):
         return answer
-    return live_answer(job) or current or unavailable_current(job)
+    return current or unavailable_current(job)
 
 
 def generate_chat_answer(job, runtime):
@@ -314,7 +317,11 @@ def stream_turn(runtime, job, chat, turn):
     finished = False
     try:
         yield frame("started", chat=chat_json(chat), turn=turn_json(turn))
+        if isinstance(runtime, (ScratchRuntime, TransformersRuntime)) and web_query(job):
+            yield frame("checking_sources")
         verified = verified_answer(job, runtime)
+        if not verified and not callable(getattr(runtime, "stream_reply", None)):
+            verified = generate_chat_answer(ground_question(job), runtime)
         if verified:
             final = store_reply(turn, verified.text, references=verified.references)
             finished = True
@@ -367,7 +374,7 @@ def reply(request, chat_id):
     except IntegrityError:
         return error("A reply is already being generated in this chat.", 409)
     chat.refresh_from_db()
-    if generate and "application/x-ndjson" in request.headers.get("Accept", "") and callable(getattr(runtime, "stream_reply", None)):
+    if generate and "application/x-ndjson" in request.headers.get("Accept", ""):
         job = chat_request(chat, turn)
         response = StreamingHttpResponse(stream_turn(runtime, job, chat, turn), content_type="application/x-ndjson")
         response["X-Accel-Buffering"] = "no"

@@ -1,4 +1,5 @@
 import json
+import os
 
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, render
@@ -7,7 +8,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from ml.translation.knowledge import ground_question
 from ml.translation.prompt import MAX_TEXT_LENGTH, TranslationRequest, WritingRequest
-from ml.translation.runtime import ModelError, default_runtime
+from ml.translation.runtime import ModelError, ScratchRuntime, TransformersRuntime, default_runtime
 from .workspace import generate_chat_answer, owner_key, verified_answer
 
 
@@ -37,6 +38,8 @@ def workspace(request):
             "model_label": runtime.label,
             "max_length": MAX_TEXT_LENGTH,
             "local_model": runtime.is_local,
+            "web_enabled": isinstance(runtime, (ScratchRuntime, TransformersRuntime))
+                           and os.getenv("ASTER_LIVE_SOURCES", "1") == "1",
         },
     )
 

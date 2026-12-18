@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from html.parser import HTMLParser
 from http.client import HTTPSConnection
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urljoin, urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
 
 
@@ -120,7 +120,7 @@ class PinnedConnection(HTTPSConnection):
             self.sock = self._context.wrap_socket(connection, server_hostname=self.host)
 
 
-def read_https(url, limit, accepted):
+def read_https(url, limit, accepted, *, redirect_bucket=None):
     info, host = public_host(url)
     addresses = resolve_public_ips(host)
     path = urlunsplit(("", "", info.path or "/", info.query, ""))
@@ -129,6 +129,11 @@ def read_https(url, limit, accepted):
         try:
             connection.request("GET", path, headers={"User-Agent": USER_AGENT, "Accept": ", ".join(accepted)})
             response = connection.getresponse()
+            if redirect_bucket is not None and response.status in {301, 302, 307, 308}:
+                target = urljoin(url, response.headers.get("Location", ""))
+                if public_host(target)[1] == host and robots_rules(host, redirect_bucket).can_fetch("AsterAI", target):
+                    return read_https(target, limit, accepted)
+                return response.status, ""
             if response.status != 200 or response.headers.get_content_type() not in accepted:
                 return response.status, ""
             data = response.read(limit + 1)

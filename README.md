@@ -83,16 +83,23 @@ The [browser UI](apps/translation/templates/translation/workspace.html) and
    Transformers can serve reviewed lessons, roadmaps, definitions and
    [registry checks](ml/translation/freshness.py). The optional Ollama route
    uses release and registry checks before its model path.
-3. For eligible stable questions, [local retrieval](ml/translation/rag.py)
+3. For other eligible public questions, Scratch and Transformers try
+   [live lookup](ml/translation/live_sources.py) before the local vector index.
+   Aster checks [publisher documentation](ml/translation/docs_search.py)
+   alongside Wikimedia, MDN, Mwmbl or optional Brave, depending on the topic.
+   It separates a concept from its context, checks spelling against evidence
+   and can read an article body when a summary misses the answer.
+   The chat displays **Checking sources…** during lookup. The **+ web**
+   indicator shows that retrieval is enabled. Check each answer's links
+   for the actual sources. Extracts may be in the publisher's language.
+   Time-sensitive questions use dated results including Google News RSS
+   or registry data. They skip the static vector index.
+   Registry checks cache results for five minutes and can label a saved
+   result verified within 24 hours. Related links alone do not verify a claim.
+4. For stable questions without a web result, [local retrieval](ml/translation/rag.py)
    searches the public snapshot. The default response is a linked excerpt.
    With Transformers and `ASTER_RAG_GENERATE=1`, retrieved passages enter
    the generation prompt. A model error falls back to the excerpts.
-4. When appropriate, [live lookup](ml/translation/live_sources.py) searches
-   Wikimedia, MDN, Mwmbl, Google News RSS or optional Brave. It can reuse a
-   prior public topic, correct spelling, inspect [page sections](ml/translation/web_pages.py)
-   and rank lists or excerpts. Recent queries skip the static vector index.
-   Registry checks cache results for five minutes and can label a saved
-   result verified within 24 hours. Related links alone do not verify a claim.
 5. If earlier routes have no answer, [passage ranking](ml/translation/knowledge.py)
    can add a local reference before [model inference](ml/translation/runtime.py).
    Scratch can decline an incomplete or low-confidence reply. A source link
@@ -122,7 +129,7 @@ lists the names. Keep tokens and local databases out of Git.
 | `ASTER_MODEL_CHECKPOINT` | Scratch weights, normally `ml/translation/artifacts/aster-scratch/weights.npz`. |
 | `ASTER_VECTOR_SEARCH`, `ASTER_VECTOR_DB` | Local search defaults on if the snapshot exists. The default path ends in `knowledge/passages.sqlite3`. |
 | `ASTER_RAG_GENERATE` | Defaults off. Only affects the Transformers local vector answer path. |
-| `ASTER_LIVE_SOURCES`, `ASTER_GENERAL_WEB` | Set the first to 0 to disable general web and release-note searches. Set the second to 0 to disable Mwmbl. Registry checks are independent. |
+| `ASTER_LIVE_SOURCES`, `ASTER_GENERAL_WEB` | Set the first to 0 to disable general web and release-note searches. Set the second to 0 to disable Mwmbl, publisher index discovery and deeper article search. Registry checks are independent. |
 | `ASTER_BRAVE_API_KEY`, `ASTER_MWMBL_API_KEY` | Optional server-side search credentials. |
 | `TRANSLATION_HF_MODEL`, `TRANSLATION_ADAPTER`, `TRANSLATION_LOAD_IN_4BIT` | Set an explicit local model path for your own checkpoint. Otherwise Transformers defaults to the pretrained Qwen3-4B identifier. The optional adapter must match its base. Four-bit loading needs CUDA. |
 | `TRANSLATION_OLLAMA_MODEL`, `TRANSLATION_OLLAMA_URL`, `TRANSLATION_TIMEOUT` | [Optional Ollama setup](ml/translation/README.md#windows-par-app-chalana). A remote URL sends prompts and context to that server. |
