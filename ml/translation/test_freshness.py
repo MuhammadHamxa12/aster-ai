@@ -28,6 +28,39 @@ class FreshnessTests(TestCase):
         self.assertEqual(result.references[0][1], "https://packagist.org/packages/laravel/framework")
         lookup.assert_called_once_with(self.laravel.endpoint)
 
+    def test_typo_routing_uses_each_products_own_registry(self):
+        record = freshness.Release("99.2.1", self.published, self.published)
+        with patch.object(freshness, "live_release", return_value=record) as lookup:
+            for package in freshness.PACKAGES:
+                for suffix in ("ka lastest relase kia aye ha?", "ka latset versoin kia chal rha?", "curent relese"):
+                    with self.subTest(package=package.name, suffix=suffix):
+                        result = freshness.current_answer(WritingRequest(f"{package.name} {suffix}"))
+                        self.assertIn(record.version, result.text)
+                        self.assertEqual(result.references[0][1], package.source)
+                        self.assertEqual(lookup.call_args.args[:2], (package, None))
+
+    def test_short_version_questions_and_typo_followups(self):
+        record = freshness.Release("99.2.1", self.published, self.published)
+        history = (("Django ka lastest relase kia aye ha?", "Previous reply"),)
+        with patch.object(freshness, "live_release", return_value=record) as lookup:
+            for question, key in (("Django latest", "Django"), ("FastAPI ka version kia hai?", "fastapi"),
+                                  ("or php ka", "php"), ("aur lastest version?", "Django")):
+                with self.subTest(question=question):
+                    result = freshness.current_answer(WritingRequest(question, history))
+                    self.assertIn(record.version, result.text)
+                    self.assertEqual(lookup.call_args.args[0].key, key)
+
+    def test_typo_correction_respects_other_tasks_and_identifiers(self):
+        original = "Team/Relase my-lastest Widget.js was released"
+        self.assertEqual(freshness.lookup_text(original), original)
+        with patch.object(freshness, "live_release") as lookup:
+            for question in ("Translate to Urdu: PHP lastest relase kia aye ha?", "Rewrite: PHP lastest relase",
+                             "When was PHP 8.1.0 released?", "PHP version history", "lastest PHP news"):
+                with self.subTest(question=question):
+                    result = freshness.current_answer(WritingRequest(question))
+                    self.assertFalse(result and result.references)
+            lookup.assert_not_called()
+
     def test_followup_uses_previous_product_and_series_is_respected(self):
         job = WritingRequest("aur latest version?", (("Explain Laravel 12", "It is one Laravel series."),))
         release = freshness.Release("12.77.0", self.published, datetime.now(timezone.utc).isoformat())

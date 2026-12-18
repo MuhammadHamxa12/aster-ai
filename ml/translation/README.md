@@ -222,6 +222,11 @@ can use the version question from the same chat. Registry requests use predefine
 identifiers. Only the identifier goes to the registry. The user's chat is
 processed locally.
 
+The router tolerates common spelling mistakes in release keywords, including
+“lastest relase” and “versoin”, and recognizes short questions like “Django
+latest”. It keeps the original chat text intact. For products outside the
+registry list, public web search uses the corrected keywords when enabled.
+
 The live result is briefly cached for five minutes. If the registry is
 unreachable, a snapshot checked in the past 24 hours can be shown with its
 original verification time and a last-verified label. Aster AI says when a live

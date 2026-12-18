@@ -17,7 +17,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
-from .freshness import CurrentAnswer, needs_freshness
+from .freshness import CurrentAnswer, RELEASE, lookup_text, needs_freshness
 from .knowledge import DETAIL_FOLLOWUP, WORD, Passage, PassageIndex, language_is_roman, load_knowledge, reference_notes
 from .web_pages import Block, WebPage, parse_page, read_public_page
 
@@ -152,12 +152,14 @@ def public_question(job):
             return replace(previous, intent="background", recent=True, fresh=True)
         return replace(previous, intent="list" if LIST_REQUEST.search(message) else "applications")
     detail = bool(DETAIL_REQUEST.search(message))
-    subject = message
+    subject = lookup_text(message)
     if len(subject) > 420:
         return None
     topic, area = split_topic_context(subject)
     topic = re.sub(rf"\b{WHICH}\b", " ", topic, flags=re.I)
     words = public_terms(topic)
+    if RELEASE.search(subject):
+        words = tuple(word for word in words if word not in {"chal", "rha", "raha", "rahi", "aye", "aya", "aaya", "aayi"})
     context = tuple(token for word in area for token in ACRONYM_EXPANSIONS.get(word, (word,)))
     explicitly_public = QUESTION.search(subject) or NEWS_REQUEST.search(subject)
     if not explicitly_public and (not 1 <= len(words) <= 6 or "\n" in subject
