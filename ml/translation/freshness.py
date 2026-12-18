@@ -108,6 +108,11 @@ PACKAGES = (
     Package("Vue", "npm", "vue", r"vue(?:\.js|js)?", "vuejs/core"),
     Package("TypeScript", "npm", "typescript", r"typescript", "microsoft/TypeScript"),
     Package("Node.js", "GitHub", "nodejs/node", r"node(?:\.js|js)", "nodejs/node"),
+    Package("PyTorch", "PyPI", "torch", r"pytorch", "pytorch/pytorch"),
+    Package("NumPy", "PyPI", "numpy", r"numpy", "numpy/numpy"),
+    Package("TensorFlow", "PyPI", "tensorflow", r"tensorflow", "tensorflow/tensorflow"),
+    Package("pandas", "PyPI", "pandas", r"pandas", "pandas-dev/pandas"),
+    Package("scikit-learn", "PyPI", "scikit-learn", r"(?:scikit[- ]learn|sklearn)", "scikit-learn/scikit-learn"),
 )
 
 

@@ -1,6 +1,7 @@
 """Look up public topics without sending the full conversation to a search provider."""
 
 import json
+import logging
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor, wait
@@ -17,6 +18,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
+from . import docs_search
 from .freshness import CurrentAnswer, RELEASE, lookup_text, needs_freshness
 from .knowledge import DETAIL_FOLLOWUP, WORD, Passage, PassageIndex, language_is_roman, load_knowledge, reference_notes
 from .web_pages import Block, WebPage, parse_page, read_public_page
@@ -29,6 +31,7 @@ BRAVE = "https://api.search.brave.com/res/v1/llm/context"
 MWMBL = "https://api.mwmbl.org/api/v2/search/"
 USER_AGENT = "AsterAI/1.0 (https://github.com/MuhammadHamxa12/aster-ai)"
 SEARCH_POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="aster-retrieval")
+logger = logging.getLogger(__name__)
 MWMBL_LOCK = Lock()
 _mwmbl_next_request = 0.0
 QUESTION = re.compile(
@@ -100,6 +103,7 @@ class SearchQuery:
     outcome: bool = False
     context: tuple[str, ...] = ()
     relation: str = ""
+    focus: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -108,10 +112,27 @@ class SearchResults:
     dated: CurrentAnswer | None = None
     suggestion: str = ""
     no_hits: bool = False
+    official: CurrentAnswer | None = None
 
 
 def public_terms(text):
     return tuple(word.casefold() for word in WORD.findall(text) if word.casefold() not in FILLER)
+
+
+def concept_terms(subject, words):
+    """Identify an explicitly scoped concept without dropping constraints on the main search."""
+    prefix = re.fullmatch(r"(.+?)\s+(?:ma|mein|main|me)\s+(.+)", subject, re.I)
+    suffix = re.fullmatch(r"(.+?)\s+(?:in|within)\s+(.+)", subject, re.I)
+    if prefix:
+        topic = public_terms(prefix[2])
+    elif suffix:
+        topic = public_terms(suffix[1])
+    else:
+        topic = tuple(w for w in words if w not in docs_search.INDEXES)
+    if (0 < len(topic) < len(words) and set(topic) < set(words)
+            and all(w.isalpha() for w in words) and len(words) <= 8):
+        return topic
+    return ()
 
 
 def split_topic_context(subject):
@@ -153,6 +174,8 @@ def public_question(job):
         return replace(previous, intent="list" if LIST_REQUEST.search(message) else "applications")
     detail = bool(DETAIL_REQUEST.search(message))
     subject = lookup_text(message)
+    subject = re.sub(r"\b(node|next)\.js\b", r"\1js", subject, flags=re.I)
+    subject = re.sub(r"\b(vue|react)\.js\b", r"\1", subject, flags=re.I)
     if len(subject) > 420:
         return None
     topic, area = split_topic_context(subject)
@@ -200,8 +223,9 @@ def public_question(job):
         if separator and public_terms(left) and public_terms(right) and public_terms(left) + public_terms(right) == words:
             verb = subject.casefold().split()[1]
             relation = " ".join((verb, "the", *public_terms(left), "of", *public_terms(right)))
+    focus = concept_terms(subject, words) if not fresh and intent == "background" and not relation else ()
     return SearchQuery(words, intent, roman, detail, fresh, year, recent, bool(OUTCOME_REQUEST.search(subject)),
-                       context, relation)
+                       context, relation, focus)
 
 
 def fetch(endpoint, params, headers=None):
@@ -211,14 +235,22 @@ def fetch(endpoint, params, headers=None):
 
 
 @lru_cache(maxsize=256)
-def wiki_articles(words, detail, cache_bucket):
+def wiki_articles(words, detail, cache_bucket, *, full_text=False):
     params = {
         "action": "query", "generator": "search", "gsrsearch": " ".join(words), "gsrlimit": 4,
         "gsrinfo": "suggestion|rewrittenquery|totalhits",
         "gsrnamespace": 0, "prop": "extracts|pageprops", "ppprop": "disambiguation", "explaintext": 1,
         "exintro": 1, "exlimit": 4, "format": "json", "formatversion": 2,
     }
-    params.update({"exsentences": 10} if detail else {"exchars": 850})
+    if full_text:
+        # Search the requested combination in article bodies, including
+        # topics whose introduction never mentions the specific concept.
+        del params["exintro"]
+        # MediaWiki limits multi-page extracts to intros. Request a single
+        # complete article under the same 256 KB transfer cap.
+        params["gsrlimit"] = params["exlimit"] = 1
+    else:
+        params.update({"exsentences": 10} if detail else {"exchars": 850})
     payload = fetch(WIKI, params)
     if len(payload) > 256_000:
         raise ValueError("Oversized search response")
@@ -229,8 +261,8 @@ def stem(word):
     return word.removesuffix("s") if len(word) > 4 and not word.endswith("ss") else word
 
 
-def wiki_passages(words, detail):
-    result = wiki_articles(words, detail, int(monotonic() // 900))
+def wiki_passages(words, detail, full_text=False):
+    result = wiki_articles(words, detail, int(monotonic() // 900), full_text=full_text)
     passages = []
     for article in result.get("pages", []):
         title, extract, page_id = article.get("title"), article.get("extract"), article.get("pageid")
@@ -238,7 +270,20 @@ def wiki_passages(words, detail):
                 or "disambiguation" in article.get("pageprops", {}) or not extract.strip()):
             continue
         link = f"https://en.wikipedia.org/?curid={page_id}"
-        passages.extend(chunk_page(title, link, extract, "Wikipedia"))
+        if full_text:
+            wanted = {stem(word) for word in words}
+            title_terms = {stem(word) for word in public_terms(title)}
+            for line in extract.splitlines():
+                if not line or line.startswith("=") or len(line) > 7500:
+                    continue
+                for passage in chunk_page(title, link, line, "Wikipedia"):
+                    body = {stem(w) for w in public_terms(passage.text)}
+                    if wanted <= body | title_terms and len(wanted & body) >= max(2, len(wanted) - 1):
+                        passages.append(passage)
+                if len(passages) >= 15:
+                    break
+        else:
+            passages.extend(chunk_page(title, link, extract, "Wikipedia"))
     info = result.get("searchinfo") or {}
     return SearchResults(tuple(passages), suggestion=info.get("suggestion") or info.get("rewrittenquery") or "",
                          no_hits=info.get("totalhits") == 0)
@@ -334,7 +379,9 @@ def mwmbl_passages(words, intent, freshness_year, fresh, cache_bucket):
 def provider_result(provider, *args):
     try:
         return provider(*args)
-    except (ValueError, TypeError, OSError, AttributeError, HTTPException, ElementTree.ParseError):
+    except (ValueError, TypeError, OSError, AttributeError, HTTPException, ElementTree.ParseError) as exc:
+        # Do not log the query, request URL or API credentials.
+        logger.info("Lookup %s failed (%s)", getattr(provider, "__name__", "provider"), type(exc).__name__)
         return None
 
 
@@ -354,10 +401,13 @@ def local_passages(words):
 def retrieve(query):
     time_bucket = int(monotonic() // (300 if query.fresh else 900))
     providers = []
+    docs = docs_search.scope(query) if os.environ.get("ASTER_GENERAL_WEB", "1") == "1" else None
+    if docs:
+        official = SEARCH_POOL.submit(provider_result, docs_search.documentation_answer, query, *docs, time_bucket, nearby_spelling)
     if query.fresh:
         providers.append((news_for_query, (query,)))
     else:
-        wiki_terms = tuple(query.relation.split()[2:]) if query.relation else query.words
+        wiki_terms = tuple(query.relation.split()[2:]) if query.relation else query.focus or query.words
         providers.append((wiki_passages, (wiki_terms, query.detail or query.intent == "applications")))
         if WEB_TOPIC.search(" ".join(query.words)):
             providers.append((mdn_passages, (query.words, time_bucket)))
@@ -368,11 +418,27 @@ def retrieve(query):
         year = query.year or (datetime.now(timezone.utc).year if query.fresh else None)
         providers.append((mwmbl_passages, (scoped_words, query.intent, year, query.fresh, time_bucket)))
     futures = [SEARCH_POOL.submit(provider_result, provider, *args) for provider, args in providers]
-    done, pending = wait(futures, timeout=4.5)
+    # Do not keep a verified publisher answer waiting for slower indexes.
+    start = monotonic()
+    if docs:
+        ready, _ = wait([official], timeout=5)
+        if ready and (answer := official.result()):
+            for other in futures:
+                other.cancel()
+            return SearchResults((), official=answer)
+        official.cancel()
+    done, pending = wait(futures, timeout=max(0, 4.5 - (monotonic() - start)))
     for future in pending:
         future.cancel()
     results = [future.result() for future in futures if future in done]
     wiki = next((result for result in results if isinstance(result, SearchResults)), SearchResults(()))
+    if query.focus and not query.fresh:
+        # A spell checker only sees the concept. Restore all qualifiers before
+        # a second search, so a product name is never silently replaced.
+        fixed = corrected_topic(query.focus, wiki.suggestion)
+        changes = dict(zip(query.focus, fixed)) if fixed else {}
+        suggestion = " ".join(changes.get(word, word) for word in query.words) if fixed else ""
+        wiki = replace(wiki, suggestion=suggestion)
     passages = tuple(passage for result in results if isinstance(result, list) for passage in result)
     dated = next((result for result in results if isinstance(result, CurrentAnswer)), None)
     return replace(wiki, passages=wiki.passages + passages, dated=dated)
@@ -402,6 +468,13 @@ def compose(query, passages):
     ranked = []
     for order, (position, features, _) in enumerate(candidates):
         passage = passages[position]
+        if passage.text.count(")") > passage.text.count("("):
+            continue
+        if passage.aliases.endswith(" via Mwmbl") and (
+            re.search(r"\b(?:gist\.github\.com|speakerdeck\.com|slideshare\.net)\b", passage.aliases)
+            or re.search(r"\b(?:sign in to|log in to|enable javascript|accept cookies)\b", passage.text, re.I)
+        ):
+            continue
         if query.relation and not supports_relation(query, passage.text):
             continue
         title_words = {stem(word) for word in public_terms(passage.title)}
@@ -414,6 +487,8 @@ def compose(query, passages):
         score = 2 * features[1] + features[2] + features[3] + (3 if words == title_words else 0)
         if passage.aliases == "Wikipedia" and first[passage.url] is passage and words <= title_words:
             score += 2
+        if set(query.focus) <= set(public_terms(passage.title)) and query.focus:
+            score += 1
         score += 0.4 * len(context & (title_words | body_words)) / max(1, len(context))
         if query.intent == "applications" and usage:
             score += 2
@@ -422,7 +497,7 @@ def compose(query, passages):
         return None
     ranked.sort(key=lambda row: row[:2], reverse=True)
     lead = ranked[0]
-    title = "Relevant source excerpts" if not query.roman else "Relevant sources se maloomat (English)"
+    title = ""
     if query.intent == "applications" and not lead[3]:
         title = "Source background" if not query.roman else "Source se background (English)"
     references = []
@@ -434,15 +509,15 @@ def compose(query, passages):
             continue
         used_titles.add(title_key)
         # Keep each extract short and linked to the page it came from.
-        if passage.aliases != "Wikipedia" and len(passage.text.split()) > 24:
-            text = " ".join(passage.text.split()[:24]) + "…"
-        else:
-            text = passage.text[:650]
-        sections.append(f"**{passage.title}**\n\n{text}")
+        text = passage.text[:650]
+        if passage.aliases != "Wikipedia" and len(text.split()) > 60:
+            first = re.split(r"(?<=[.!?])\s+", text, maxsplit=1)[0]
+            text = first if len(first.split()) <= 60 else " ".join(text.split()[:60]) + "…"
+        sections.append(text if not query.detail else f"**{passage.title}**\n\n{text}")
         references.append((f"{passage.aliases} · {passage.title}", passage.url, ""))
         if len(references) >= (2 if query.detail else 1):
             break
-    return CurrentAnswer(f"{title}\n\n" + "\n\n".join(sections), tuple(references))
+    return CurrentAnswer("\n\n".join(filter(None, [title, *sections])), tuple(references))
 
 
 def supports_relation(query, text):
@@ -712,6 +787,8 @@ def news_for_query(query):
 
 
 def direct_answer(search, results):
+    if results.official:
+        return results.official
     passages = results.passages
     if search.fresh:
         if results.dated:
@@ -724,6 +801,28 @@ def direct_answer(search, results):
     if search.detail or search.intent == "list" or not answer:
         answer = answer_from_pages(search, passages) or answer
     return answer
+
+
+def concept_background(search, results):
+    """If the framework-specific evidence is missing, identify the narrower claim explicitly."""
+    if not search.focus or search.fresh or search.intent != "background" or search.relation:
+        return None
+    topic = {stem(w) for w in search.focus}
+    matches = [p for p in results.passages if p.aliases == "Wikipedia"
+               and topic == {stem(w) for w in public_terms(p.title)}]
+    concept = replace(search, words=search.focus, focus=())
+    if answer := compose(concept, matches):
+        label = "Sirf general concept verify hua" if search.roman else "General concept only"
+        return replace(answer, text=f"**{label}**\n\n{answer.text}")
+
+
+def deeper_search(query):
+    if (query.fresh or query.intent != "background" or query.relation or len(query.words) < 2
+            or os.getenv("ASTER_GENERAL_WEB", "1") != "1"):
+        return None
+    extended = provider_result(wiki_passages, query.words, query.detail, True)
+    if extended:
+        return compose(query, extended.passages)
 
 
 def nearby_spelling(word, candidate, *, transpose_only=False):
@@ -806,12 +905,18 @@ def live_answer(job):
     if not preferred and (answer := direct_answer(search, results)):
         return answer
     if words := preferred or recovery_words(job, search, results):
-        retry = replace(search, words=words)
+        changes = dict(zip(search.words, words))
+        retry = replace(search, words=words, focus=tuple(changes.get(w, w) for w in search.focus))
         # One extra round only. A spelling suggestion is never itself evidence.
-        if answer := direct_answer(retry, retrieve(retry)):
+        retried = retrieve(retry)
+        if answer := direct_answer(retry, retried) or deeper_search(retry) or concept_background(retry, retried):
             label = "Search mein yeh spelling use hui" if search.roman else "Searched for"
             return replace(answer, text=f"{label} **{' '.join(words)}**\n\n{answer.text}")
     if preferred and (answer := direct_answer(search, results)):
+        return answer
+    if not words and (answer := deeper_search(search)):
+        return answer
+    if answer := concept_background(search, results):
         return answer
     if not search.fresh:
         if answer := compose(search, provider_result(local_passages, search.words) or []):

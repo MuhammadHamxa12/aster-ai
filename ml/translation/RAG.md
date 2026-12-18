@@ -1,8 +1,9 @@
 # Aster hybrid retrieval
 
 The default workspace runs Aster Scratch. It checks public reference notes
-and live registries, then searches a persistent SQLite database for stable
-questions. SQLite FTS5 ranks keywords with BM25. sqlite-vec retrieves the
+and live registries, then tries live web retrieval on eligible questions.
+Stable questions that still need an answer fall back to a persistent
+SQLite database. SQLite FTS5 ranks keywords with BM25. sqlite-vec retrieves the
 40 closest document vectors by cosine distance. Reciprocal rank fusion,
 term coverage and sentence scoring rank the passages. The default answer
 shows linked excerpts. Set `ASTER_RAG_GENERATE=1` with a tested Transformers

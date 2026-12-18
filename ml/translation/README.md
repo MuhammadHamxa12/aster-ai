@@ -63,8 +63,8 @@ topics or expand the foundations section of the roadmap.
 
 ### Live public sources
 
-For eligible stable topics, Scratch and Transformers first check a local
-[vector and keyword index](RAG.md) when one is available. The default
+Scratch and Transformers try live lookup before consulting the local
+[vector and keyword index](RAG.md) for unanswered stable topics. The default
 response shows linked excerpts. A Transformers checkpoint can use these
 passages for generation with `ASTER_RAG_GENERATE=1`.
 
@@ -74,6 +74,22 @@ It uses Wikimedia for general subjects, MDN for web-development questions, and
 the local passage index as an offline source when a live lookup misses. Latest
 software releases use official registries. Recent news shows relevant headlines
 with publication dates from Google News RSS.
+
+[Documentation search](docs_search.py) uses publisher indexes for Laravel,
+Django, FastAPI, Flask, Python, React, Next.js, Vue, Node.js, PostgreSQL,
+NumPy and PyTorch. It discovers pages at request time, reads up to four
+candidates concurrently and prefers a matching paragraph. It can follow a
+section of a split manual. One same-host redirect is allowed after checking
+robots rules and public HTTPS addresses. Eligible pages are cached in
+15-minute windows. Documentation searches can miss a topic if the index
+changes or the publisher is slow. The app also checks other sources.
+
+For scoped questions like “what is X in Y?”, the app can check X separately
+and restore Y in the corrected search. When an introduction misses a fact,
+the app can examine the matching article body within a 256 KB limit.
+General concept answers are labeled when the narrower context is unverified.
+Undated concept fallbacks are disabled for current questions. These changes
+affect retrieval and leave training weights unchanged.
 
 If the first search misses, Aster checks spelling suggestions returned by the
 search index. It can also recognize an adjacent letter swap from the previous
@@ -101,7 +117,8 @@ For broader web coverage, configure `ASTER_BRAVE_API_KEY` as a server-side
 environment variable. The optional Brave LLM Context provider returns passages
 from a general web index and uses a freshness filter for current questions.
 The default workspace also searches the [public Mwmbl web index](https://developer.mwmbl.org/)
-without credentials. Set `ASTER_GENERAL_WEB=0` to disable it or use an optional
+without credentials. Set `ASTER_GENERAL_WEB=0` to disable Mwmbl, documentation
+index discovery and deeper article search, or use an optional
 `ASTER_MWMBL_API_KEY` for identified access. Anonymous access has an IP-based
 request quota, and the workspace limits uncached anonymous lookups to about one
 per second. When several providers are eligible, requests share a bounded
@@ -216,7 +233,8 @@ SQuAD passages come from Wikipedia under CC BY-SA 4.0 and retain article links.
 For supported software, a question such as “Laravel ka current version knsa
 chal rha ha?” queries the official package registry directly. Aster AI shows
 the stable version, release date when supplied, and lookup time in Pakistan
-Standard Time. Laravel uses Packagist, and PHP uses PHP.net. A combined version
+Standard Time. Laravel uses Packagist and PHP uses PHP.net. PyTorch (torch),
+NumPy, TensorFlow, pandas and scikit-learn use PyPI. A combined version
 question verifies both products, and a short follow-up such as “or php ka”
 can use the version question from the same chat. Registry requests use predefined package
 identifiers. Only the identifier goes to the registry. The user's chat is

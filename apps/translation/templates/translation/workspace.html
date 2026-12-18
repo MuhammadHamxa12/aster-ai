@@ -58,7 +58,7 @@
         </nav>
         <div class="topbar-actions">
           <span class="engine-status archive-status" id="archive-status" hidden>Archived</span>
-          <span class="engine-status">{% if local_model %}<i></i> Local model{% else %}Connected model{% endif %}</span>
+          <span class="engine-status">{% if local_model %}<i></i> Local model{% else %}Connected model{% endif %}{% if web_enabled %} + web{% endif %}</span>
           <button type="button" class="icon-button" id="view-actions" aria-label="Manage current chat or project" title="More actions" hidden>⋯</button>
         </div>
       </header>
