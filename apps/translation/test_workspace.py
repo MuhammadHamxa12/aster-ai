@@ -7,7 +7,8 @@ from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from ml.translation.runtime import ModelError
+from ml.translation.freshness import live_release
+from ml.translation.runtime import ModelError, ScratchRuntime
 
 from .models import Conversation, Turn
 
@@ -35,6 +36,26 @@ class WorkspaceTests(TestCase):
         return self.request("post", reverse("translation:reply", args=[chat]), {
             "message": message, "request_id": str(request_id or uuid4()), "retry": retry,
         })
+
+    def test_misspelled_release_questions_in_one_chat_use_official_source(self):
+        live_release.cache_clear()
+        self.addCleanup(live_release.cache_clear)
+        chat = self.make_chat()
+        data = {"8": {"version": "8.9.42", "date": "01 Feb 2025"}}
+        with (
+            patch("apps.translation.workspace.default_runtime", return_value=ScratchRuntime()),
+            patch("ml.translation.freshness.get_json", return_value=data) as lookup,
+            patch("apps.translation.workspace.live_answer") as web,
+            patch("apps.translation.workspace.local_answer") as local,
+        ):
+            for question in ("Php k lastest relase kia aye ha?", "php ka lastest version kia chal rha?"):
+                turn = self.send(chat, question).json()["turn"]
+                self.assertEqual(turn["message"], question)
+                self.assertIn("8.9.42", turn["answer"])
+                self.assertEqual(turn["sources"][0]["url"], "https://www.php.net/downloads.php")
+            lookup.assert_called_with("https://www.php.net/releases/index.php?json")
+            web.assert_not_called()
+            local.assert_not_called()
 
     def test_persistent_context_idempotency_and_search(self):
         chat = self.make_chat()

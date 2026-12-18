@@ -9,7 +9,7 @@ from http.client import HTTPException
 from time import monotonic, time
 from urllib.request import Request, urlopen
 
-from .freshness import CurrentAnswer, FRESH, RegistryUnavailable, live_release, packages_in
+from .freshness import CurrentAnswer, FRESH, RegistryUnavailable, live_release, lookup_text, packages_in
 from .knowledge import language_is_roman
 
 
@@ -152,7 +152,7 @@ def lookup_notes(repository, version, series_only, bucket):
 
 
 def release_notes_answer(job):
-    text = job.text.strip()
+    text = lookup_text(job.text.strip())
     if (os.environ.get("ASTER_LIVE_SOURCES", "1") != "1" or len(text) > 220 or "\n" in text
             or OTHER_TASK.search(text) or RELATION.search(text) or job.explicit_translation()):
         return None

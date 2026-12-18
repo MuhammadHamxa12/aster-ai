@@ -32,6 +32,38 @@ FOLLOWUP = re.compile(
 )
 NAMED_FOLLOWUP = re.compile(r"(?:aur|or|and|ya|what about|how about)\s+(.+?)(?:\s+(?:ka|ki|ke))?[?.!]*", re.I)
 ROMAN_URDU = re.compile(r"\b(?:ka|ke|ki|knsa|konsa|chal|rha|kia|kya|hai|ha|batao|ajj)\b", re.I)
+INTENT_WORD = re.compile(r"(?<![\w./-])[a-zA-Z]{5,8}(?![\w/-]|\.\w)")
+VERSION_FILLER = frozenset((
+    "what what's which is the of for and or aur please now bhai bahi "
+    "ka ki ke k kya kia hai ha hain he konsa konsi kon sa knsa knsi chal rha raha rahi "
+    "aya aye aaya aayi batao btao latest current newest abhi stable version release"
+).split())
+WRITING_TASK = re.compile(r"^\s*(?:please\s+)?(?:translate|convert|correct|fix|rewrite|draft|write|summari[sz]e)\b", re.I)
+
+
+@lru_cache(maxsize=256)
+def lookup_word(word):
+    """Correct one omitted, extra or transposed letter in routing keywords only."""
+    for key in ("latest", "current", "newest", "version", "release"):
+        if len(key) == len(word):
+            if any(word[:i] + word[i:i+2][::-1] + word[i+2:] == key for i in range(len(word)-1)):
+                return key
+        elif abs(len(key) - len(word)) == 1:
+            short, long = sorted((word, key), key=len)
+            # Preserve prefixes, plurals and inflections such as "released".
+            if any(long[:i] + long[i+1:] == short for i in range(1, len(long)-1)):
+                return key
+    return word
+
+
+def lookup_text(text):
+    """Normalize for routing without modifying the saved message or model input."""
+    def corrected(match):
+        word = match[0].lower()
+        replacement = lookup_word(word)
+        return match[0] if replacement == word else replacement
+
+    return INTENT_WORD.sub(corrected, text)
 
 
 @dataclass(frozen=True)
@@ -194,13 +226,23 @@ def needs_freshness(text):
 
 
 def version_request(text):
-    return RELEASE.search(text) and (needs_freshness(text) or re.search(r"(?:versions?|releases?)\s*\??$", text, re.I))
+    text = lookup_text(text)
+    if RELEASE.search(text) and (needs_freshness(text) or re.search(r"(?:versions?|releases?)\s*\??$", text, re.I)):
+        return True
+    # Accept short requests like "Django latest" and "PHP ka version kia hai?"
+    # without treating "latest PHP news" or "PHP version history" as version requests.
+    if not (FRESH.search(text) or RELEASE.search(text)):
+        return False
+    for package in packages_in(text):
+        text = re.sub(rf"\b{package.alias}\b", " ", text, flags=re.I)
+    tokens = re.findall(r"[\w']+|[^\s?!.,]", text.casefold())
+    return bool(tokens) and set(tokens) <= VERSION_FILLER
 
 
 def current_answer(job):
-    if job.explicit_translation():
+    if job.explicit_translation() or WRITING_TASK.search(job.text):
         return None
-    text = job.text.strip()
+    text = lookup_text(job.text.strip())
     if EXACT_VERSION.search(text) and not FRESH.search(text):
         return None
     packages = packages_in(text)
@@ -215,7 +257,7 @@ def current_answer(job):
     if not packages and followup:
         for previous, _ in reversed(job.history):
             if packages := packages_in(previous):
-                topic = previous
+                topic = lookup_text(previous)
                 break
     version_question = packages and (followup or named or version_request(text))
     if not version_question and not needs_freshness(text):

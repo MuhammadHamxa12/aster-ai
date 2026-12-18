@@ -28,6 +28,11 @@ class PublicSourceTests(SimpleTestCase):
         env.start()
         self.addCleanup(env.stop)
 
+    def test_unlisted_product_gets_clean_fresh_web_query(self):
+        query = public_question(WritingRequest("Widget ka lastest versoin kia chal rha?"))
+        self.assertTrue(query.fresh)
+        self.assertEqual(query.words, ("widget", "version"))
+
     @patch("ml.translation.live_sources.fetch")
     def test_new_chat_recovers_topic_requeries_and_reads_corrected_list(self, fetch):
         def response(endpoint, params):
