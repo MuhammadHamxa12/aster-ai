@@ -764,7 +764,9 @@ def news_answer(words, roman, year=None, outcome=False):
         seen.add(headline.casefold())
         direct = outcome and bool(DIRECT_OUTCOME.search(headline))
         matches.append((direct, overlap, published, headline, publisher, url))
-    matches.sort(key=lambda item: item[:3], reverse=True)
+    # Prioritize recent reporting over a slightly better keyword match from
+    # last week. Preserve outcome evidence for explicit winner questions.
+    matches.sort(key=lambda item: (item[0], item[2].date(), item[1], item[2]), reverse=True)
     for _, _, published, headline, publisher, url in matches[:3]:
         headlines.append(f"- {headline} ({publisher}, {published.date().isoformat()})")
         references.append((f"{publisher} · {published.date().isoformat()}", url, ""))
@@ -892,8 +894,9 @@ def web_query(job):
     return None
 
 
-def live_answer(job):
-    if not (search := web_query(job)):
+def live_answer(job, *, search=None, allow_related=True):
+    search = search or web_query(job)
+    if not search:
         return None
     if answer := reviewed_applications(search):
         return answer
@@ -921,4 +924,5 @@ def live_answer(job):
     if not search.fresh:
         if answer := compose(search, provider_result(local_passages, search.words) or []):
             return answer
-    return related_sources(search, results.passages)
+    if allow_related:
+        return related_sources(search, results.passages)

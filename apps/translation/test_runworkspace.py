@@ -1,10 +1,13 @@
+import io
 from unittest.mock import Mock, patch
+from urllib.error import HTTPError
 
 from django.core.management import CommandError, call_command
 from django.test import SimpleTestCase
 
-from ml.translation.ollama_service import DEFAULT_OLLAMA_URL
-from ml.translation.runtime import OllamaRuntime
+from ml.translation.ollama_service import DEFAULT_OLLAMA_URL, PORTABLE_OLLAMA_URL, OllamaService
+from ml.translation.prompt import OLLAMA_MODEL
+from ml.translation.runtime import OllamaRuntime, ScratchRuntime
 
 
 COMMAND = "apps.translation.management.commands.runworkspace"
@@ -19,6 +22,24 @@ class RunWorkspaceTests(SimpleTestCase):
         self.addCleanup(runtime.stop)
 
     @patch(f"{COMMAND}.subprocess.run")
+    @patch(f"{SERVICE}._installed_models", return_value={OLLAMA_MODEL.casefold()})
+    @patch(f"{COMMAND}.portable_model_available", return_value=True)
+    def test_portable_model_uses_separate_port_unless_backend_is_explicit(self, available, models, django):
+        django.return_value.returncode = 0
+        scratch = ScratchRuntime()
+        with patch(f"{COMMAND}.default_runtime", return_value=scratch), patch.dict("os.environ", clear=True):
+            call_command("runworkspace")
+            models.assert_called_once_with(PORTABLE_OLLAMA_URL)
+            env = django.call_args.kwargs["env"]
+            self.assertEqual(env["TRANSLATION_OLLAMA_URL"], PORTABLE_OLLAMA_URL)
+            self.assertEqual(env["TRANSLATION_BACKEND"], "ollama")
+            self.assertEqual(env["TRANSLATION_OLLAMA_MODEL"], OLLAMA_MODEL)
+            with patch.dict("os.environ", {"TRANSLATION_BACKEND": "scratch"}), patch.object(scratch, "prepare"):
+                call_command("runworkspace")
+                self.assertEqual(django.call_args.kwargs["env"]["TRANSLATION_BACKEND"], "scratch")
+                self.assertEqual(models.call_count, 1)
+
+    @patch(f"{COMMAND}.subprocess.run")
     @patch(f"{SERVICE}._start")
     @patch(f"{SERVICE}._installed_models", return_value={"test-model"})
     def test_reuses_running_ollama(self, models, start, django):
@@ -27,6 +48,19 @@ class RunWorkspaceTests(SimpleTestCase):
         models.assert_called_once_with(DEFAULT_OLLAMA_URL)
         start.assert_not_called()
         self.assertIn("127.0.0.1:8005", django.call_args.args[0])
+
+    @patch("ml.translation.ollama_service.time.sleep")
+    @patch("ml.translation.ollama_service.urlopen")
+    def test_startup_retries_temporary_model_list_errors(self, request, sleep):
+        service = OllamaService()
+        service._process = Mock()
+        service._process.poll.return_value = None
+        request.side_effect = [
+            HTTPError(PORTABLE_OLLAMA_URL, 500, "starting", {}, None),
+            io.BytesIO(b'{"models":[{"name":"ready"}]}'),
+        ]
+        self.assertEqual(service._wait_for_local_server(PORTABLE_OLLAMA_URL), {"ready"})
+        sleep.assert_called_once()
 
     @patch(f"{COMMAND}.subprocess.run")
     @patch(f"{SERVICE}._start")

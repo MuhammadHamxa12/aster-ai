@@ -13,6 +13,7 @@ from django.utils.dateparse import parse_datetime
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
+from ml.translation.conversation import prepare_ollama, public_chat_query
 from ml.translation.freshness import CurrentAnswer, current_answer
 from ml.translation.knowledge import (
     DETAIL_FOLLOWUP, definition_answer, ground_question, language_is_roman, lesson_answer, roadmap_answer,
@@ -22,7 +23,7 @@ from ml.translation.prompt import MAX_HISTORY_LENGTH, MAX_HISTORY_TURNS, Writing
 from ml.translation.rag import local_answer, unavailable_current
 from ml.translation.release_notes import release_notes_answer
 from ml.translation.runtime import (
-    ModelError, ScratchNoAnswer, ScratchRuntime, TransformersRuntime, checked_output, default_runtime,
+    ModelError, OllamaRuntime, ScratchNoAnswer, ScratchRuntime, TransformersRuntime, checked_output, default_runtime,
 )
 
 from .models import Conversation, Project, Turn
@@ -46,6 +47,13 @@ def verified_answer(job, runtime):
     if not current and (answer := local_answer(job, runtime)):
         return answer
     return current or unavailable_current(job)
+
+
+def prepare_reply(job, runtime):
+    if isinstance(runtime, OllamaRuntime):
+        return prepare_ollama(job, runtime)
+    direct = verified_answer(job, runtime)
+    return direct, job if direct else ground_question(job)
 
 
 def generate_chat_answer(job, runtime):
@@ -317,18 +325,18 @@ def stream_turn(runtime, job, chat, turn):
     finished = False
     try:
         yield frame("started", chat=chat_json(chat), turn=turn_json(turn))
-        if isinstance(runtime, (ScratchRuntime, TransformersRuntime)) and web_query(job):
+        if ((isinstance(runtime, (ScratchRuntime, TransformersRuntime)) and web_query(job))
+                or (isinstance(runtime, OllamaRuntime) and public_chat_query(job))):
             yield frame("checking_sources")
-        verified = verified_answer(job, runtime)
+        verified, job = prepare_reply(job, runtime)
         if not verified and not callable(getattr(runtime, "stream_reply", None)):
-            verified = generate_chat_answer(ground_question(job), runtime)
+            verified = generate_chat_answer(job, runtime)
         if verified:
             final = store_reply(turn, verified.text, references=verified.references)
             finished = True
             if final:
                 yield frame("finished", turn=turn_json(final))
             return
-        job = ground_question(job)
         with closing(runtime.stream_reply(job)) as chunks:
             for delta in chunks:
                 parts.append(delta)
@@ -383,11 +391,10 @@ def reply(request, chat_id):
     if generate:
         try:
             job = chat_request(chat, turn)
-            verified = verified_answer(job, runtime)
+            verified, job = prepare_reply(job, runtime)
             if verified:
                 turn = store_reply(turn, verified.text, references=verified.references)
             else:
-                job = ground_question(job)
                 generated = generate_chat_answer(job, runtime)
                 turn = store_reply(turn, generated.text, references=generated.references)
         except ModelError as exc:

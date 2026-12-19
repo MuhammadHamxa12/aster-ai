@@ -1,9 +1,10 @@
 # Aster AI
 
 Aster AI is a Django chat workspace for questions, writing, translation and
-project-based conversations. **Aster Scratch** is the default local neural
-network. The app can also answer from reviewed notes, a local search index
-and live public sources. Both the search and the decoder have limitations.
+project-based conversations. On Windows, `runworkspace` automatically uses
+**Qwen3 4B Instruct** when the portable Ollama installation and its model
+manifest are present. A clean checkout defaults to the experimental **Aster
+Scratch** model. Both can use live public sources and a local search index.
 
 [Run locally](#run-aster-ai) · [How answers work](#how-answers-work) ·
 [Training guide](#model-training) · [Results](#what-the-tests-measure) ·
@@ -11,8 +12,8 @@ and live public sources. Both the search and the decoder have limitations.
 
 ## Run Aster AI
 
-From the repository root in PowerShell, for an existing installation with a
-trained Scratch checkpoint, run the following command.
+From the repository root in PowerShell, for an existing installation with
+portable Qwen or a trained Scratch checkpoint, run the following command.
 
 ```powershell
 .\.venv\Scripts\python.exe manage.py runworkspace
@@ -21,6 +22,12 @@ trained Scratch checkpoint, run the following command.
 Open [Aster AI](http://127.0.0.1:8000/translate/). Stop with Ctrl+C. To use
 a different port, append `127.0.0.1:8010` to the command. Restart after
 changing settings or checkpoints. This command starts a development server.
+
+For automatic selection leave `TRANSLATION_BACKEND` unset. The bundled
+runtime uses `127.0.0.1:11435`, separate from desktop Ollama on port 11434.
+An explicit backend selection takes precedence. Plain Django `runserver`
+does not perform portable model discovery. See the [Ollama setup](ml/translation/README.md#windows-par-app-chalana)
+for an installation without portable files.
 
 ### First checkout on Windows
 
@@ -81,9 +88,9 @@ The [browser UI](apps/translation/templates/translation/workspace.html) and
    the general writing prompt. Structured translation requests go to the model.
 2. Chat checks [release notes](ml/translation/release_notes.py). Scratch and
    Transformers can serve reviewed lessons, roadmaps, definitions and
-   [registry checks](ml/translation/freshness.py). The optional Ollama route
-   uses release and registry checks before its model path.
-3. For other eligible public questions, Scratch and Transformers try
+   [registry checks](ml/translation/freshness.py). The [Ollama conversation
+   flow](ml/translation/conversation.py) also checks releases and registries.
+3. For other eligible public questions, all three backends try
    [live lookup](ml/translation/live_sources.py) before the local vector index.
    Aster checks [publisher documentation](ml/translation/docs_search.py)
    alongside Wikimedia, MDN, Mwmbl or optional Brave, depending on the topic.
@@ -100,7 +107,13 @@ The [browser UI](apps/translation/templates/translation/workspace.html) and
    searches the public snapshot. The default response is a linked excerpt.
    With Transformers and `ASTER_RAG_GENERATE=1`, retrieved passages enter
    the generation prompt. A model error falls back to the excerpts.
-5. If earlier routes have no answer, [passage ranking](ml/translation/knowledge.py)
+5. Local Ollama can reformulate a missed public search once, using just
+   the public topic terms. On ordinary questions it generates a reply from
+   the retrieved evidence and recent turns, or from model knowledge if the
+   lookup misses. A model-only answer has no source links. For detected
+   time-sensitive facts Aster returns dated results or discloses a failed
+   check. Related headlines alone may not establish an exact current value.
+6. If earlier routes have no answer, [passage ranking](ml/translation/knowledge.py)
    can add a local reference before [model inference](ml/translation/runtime.py).
    Scratch can decline an incomplete or low-confidence reply. A source link
    identifies the evidence supplied. It cannot guarantee the answer is correct.
@@ -125,7 +138,7 @@ lists the names. Keep tokens and local databases out of Git.
 
 | Setting | Behavior |
 | --- | --- |
-| `TRANSLATION_BACKEND` | `scratch` by default. `transformers` and `ollama` are explicit alternatives. |
+| `TRANSLATION_BACKEND` | Choose `scratch`, `transformers` or `ollama`. Leave unset for portable Qwen discovery in `runworkspace` on Windows, otherwise Scratch. |
 | `ASTER_MODEL_CHECKPOINT` | Scratch weights, normally `ml/translation/artifacts/aster-scratch/weights.npz`. |
 | `ASTER_VECTOR_SEARCH`, `ASTER_VECTOR_DB` | Local search defaults on if the snapshot exists. The default path ends in `knowledge/passages.sqlite3`. |
 | `ASTER_RAG_GENERATE` | Defaults off. Only affects the Transformers local vector answer path. |
