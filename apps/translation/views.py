@@ -6,10 +6,9 @@ from django.shortcuts import get_object_or_404, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
-from ml.translation.knowledge import ground_question
 from ml.translation.prompt import MAX_TEXT_LENGTH, TranslationRequest, WritingRequest
-from ml.translation.runtime import ModelError, ScratchRuntime, TransformersRuntime, default_runtime
-from .workspace import generate_chat_answer, owner_key, verified_answer
+from ml.translation.runtime import ModelError, default_runtime
+from .workspace import generate_chat_answer, owner_key, prepare_reply
 
 
 @never_cache
@@ -38,8 +37,7 @@ def workspace(request):
             "model_label": runtime.label,
             "max_length": MAX_TEXT_LENGTH,
             "local_model": runtime.is_local,
-            "web_enabled": isinstance(runtime, (ScratchRuntime, TransformersRuntime))
-                           and os.getenv("ASTER_LIVE_SOURCES", "1") == "1",
+            "web_enabled": os.getenv("ASTER_LIVE_SOURCES", "1") == "1",
         },
     )
 
@@ -58,14 +56,10 @@ def translate(request):
         return JsonResponse({"error": str(exc)}, status=400)
 
     runtime = default_runtime()
-    if chat_request and (verified := verified_answer(job, runtime)):
-        return JsonResponse({
-            "answer": verified.text, "model": runtime.label,
-            "sources": [{"title": title, "url": url} for title, url, _ in verified.references],
-        })
     try:
         if chat_request:
-            answer = generate_chat_answer(ground_question(job), runtime)
+            direct, job = prepare_reply(job, runtime)
+            answer = direct or generate_chat_answer(job, runtime)
             payload = {"answer": answer.text, "model": runtime.label}
             if answer.references:
                 payload["sources"] = [{"title": t, "url": u} for t, u, _ in answer.references]

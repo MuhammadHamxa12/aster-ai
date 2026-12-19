@@ -1,7 +1,7 @@
 # Aster AI Workspace
 
 The workspace stores chats in Django. New Chat starts a separate draft and
-reloading a saved chat restores its messages. The default Aster Scratch model
+reloading a saved chat restores its messages. The Aster Scratch model
 is a small CPU experiment with a 320-token context and limited answer quality.
 It includes recent turns and source text when they fit its context window.
 See the [runtime overview](../../README.md#how-answers-work), [CPU results](lab/RESULTS.md)
@@ -199,7 +199,7 @@ runtime. The existing `TRANSLATION_OLLAMA_URL` selects the inference server.
 
 Aster AI can supply a public reference passage to the selected model.
 This fallback uses a local snapshot and a separate lexical ranker. The
-chat shows a source link when a passage is supplied. Scratch is the default.
+chat shows a source link when a passage is supplied.
 
 The trained ranker uses six retrieval features and pairwise logistic loss to
 learn which passages answer real, human-written SQuAD questions. Articles were
@@ -305,12 +305,14 @@ These instructions apply when selecting the optional pretrained Ollama backend.
    longer while the model loads. Later requests can run offline after the model
    has been pulled. Each message accepts up to 4,000 characters.
 
-If this workspace already contains the portable Ollama executable and weights
-under `ml/translation/artifacts/runtime`, select `TRANSLATION_BACKEND=ollama`
-before running `manage.py runworkspace`.
-It reuses an Ollama server already listening on the default local endpoint, or
-starts the portable installation when available. It checks the configured
-model before starting Django. For a custom `TRANSLATION_OLLAMA_URL`, start
+On Windows, if the portable Ollama executable and the Qwen3 4B Instruct
+manifest are present under `ml/translation/artifacts/runtime`, leave
+`TRANSLATION_BACKEND` unset and run `manage.py runworkspace`. The launcher
+starts or reuses the project model on loopback port 11435. Desktop Ollama
+can keep using 11434 with its own model directory. The launcher checks
+the model before starting Django. To train or test the small local decoder,
+explicitly select `TRANSLATION_BACKEND=scratch`. To use desktop Ollama,
+select `TRANSLATION_BACKEND=ollama`. For a custom `TRANSLATION_OLLAMA_URL`, start
 that Ollama server separately. If the default local connection is refused
 while the workspace is running, Aster AI checks the model and reconnects to
 Ollama before sending the request again. Use **Retry reply** to resend an
@@ -322,6 +324,21 @@ them, prepares the prompt and sends it to
 default loopback URL the text is processed on the same machine. A remote
 `TRANSLATION_OLLAMA_URL` sends text to that server.
 [Ollama chat API](https://docs.ollama.com/api/chat)
+
+The [conversation backend](conversation.py) shares retrieval across the
+message endpoint and saved chats, including streaming. Aster performs web
+lookups separately from Ollama chat. Local Qwen can propose a shorter English
+search when public retrieval fails. The retry must keep subject overlap and
+numeric constraints. Chat history is excluded from this rewrite. Search
+providers receive topic terms. Recognized translations, editing tasks,
+private messages and arithmetic skip general search.
+
+For stable questions, source extracts are passed into the model as evidence.
+The app attaches the original links. If no useful source is available, Qwen
+can still answer using its pretrained knowledge. It can make mistakes. For
+identified current facts, Aster keeps the date checks and can show recent
+headlines or say that the value could not be verified. This work changes
+inference and retrieval only. It does not retrain Qwen or Scratch.
 
 ## Model kaunsa use hua
 
