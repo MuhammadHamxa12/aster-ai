@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aster AI · Sawal se jawab tak</title>
+<style>
+  :root {color-scheme:dark; --bg:#080d0b; --panel:#101914; --line:#293b31; --text:#f2f7f3; --muted:#b3c4ba; --mint:#97efbc}
+  * {box-sizing:border-box}
+  body {margin:0; background:var(--bg); color:var(--text); font:16px/1.58 "Segoe UI",system-ui,sans-serif; overflow-wrap:anywhere}
+  main,header {width:min(1080px,92%); margin:auto}
+  header,.row,nav,.choices {display:flex; align-items:center; flex-wrap:wrap; gap:12px}
+  header,.row {justify-content:space-between}
+  header {padding:18px 0; border-bottom:1px solid var(--line)}
+  .brand {font-size:19px; font-weight:650}
+  .brand b {display:inline-block; margin-right:9px; padding:1px 9px; color:#082115; background:var(--mint); border-radius:9px; font:700 24px/1.4 Georgia,serif}
+  a {color:var(--mint); text-underline-offset:4px}
+  nav a {color:var(--muted); text-decoration:none; padding:4px}
+  nav a:hover {text-decoration:underline}
+  button,summary {cursor:pointer}
+  button {font:inherit; border:1px solid var(--line); color:var(--text); background:var(--panel); border-radius:24px; padding:8px 16px}
+  button:hover {border-color:var(--mint)}
+  button[aria-pressed=true] {background:var(--mint); color:#092616; border-color:var(--mint); font-weight:600}
+  :focus-visible {outline:3px solid #ffda92; outline-offset:4px}
+  h1,h2,h3,p {margin:0}
+  h1,h2,h3 {line-height:1.22; letter-spacing:-.025em}
+  h1 {font-size:clamp(36px,5vw,56px); margin:10px 0 14px}
+  h2 {font-size:clamp(24px,3vw,32px); margin:8px 0 18px}
+  h3 {font-size:19px; margin-bottom:8px}
+  p,dd,small {color:var(--muted)}
+  p+p {margin-top:10px}
+  strong {color:var(--text)}
+  .label {color:var(--mint); font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.13em}
+  section {margin:44px 0; scroll-margin-top:22px}
+  .intro {max-width:815px; font-size:18px}
+  .choices {gap:8px; margin:24px 0 10px}
+  .example,.grid {display:grid; gap:16px; grid-template-columns:1fr 1fr; align-items:start; margin-top:18px}
+  .example {grid-template-columns: .93fr 1.07fr}
+  .example[hidden] {display:none}
+  .panel,details {border:1px solid var(--line); border-radius:18px; background:var(--panel); padding:clamp(16px,2.5vw,28px)}
+  .chat {background:linear-gradient(145deg,#13271d,var(--panel) 75%)}
+  blockquote {margin:24px 0 24px auto; max-width:86%; background:#22382c; border:1px solid #345440; border-radius:16px 16px 3px 16px; padding:12px 16px}
+  .answer {margin:8px 0 12px; color:var(--text); font-size:18px}
+  .note {margin-top:22px; border-top:1px solid var(--line); padding-top:15px; font-size:15px}
+  ol {list-style:none; counter-reset:steps; margin:0; padding:0}
+  li {position:relative; counter-increment:steps; margin-left:16px; padding:0 0 20px 32px; border-left:1px solid var(--line)}
+  li:last-child {border-color:transparent; padding-bottom:2px}
+  li::before {content:counter(steps); position:absolute; left:-17px; top:0; height:32px; width:32px; display:grid; place-items:center; border:1px solid var(--line); background:#173324; color:var(--mint); border-radius:50%; font-weight:650}
+  li p {margin-top:4px}
+  code {color:var(--mint); font:.93em/1.5 Consolas,monospace}
+  .grid {align-items:stretch}
+  .wide {grid-column:1/-1}
+  .stream {margin:16px 0 10px; border-left:3px solid var(--mint); padding:10px 16px; font-size:20px; min-height:56px}
+  .stream span {background:#204631; border-radius:5px}
+  .trace {margin:14px 0; display:flex; flex-wrap:wrap; gap:8px; align-items:center}
+  .trace code {border:1px solid var(--line); border-radius:8px; padding:5px 10px}
+  details {margin-top:14px}
+  summary {font-weight:650}
+  dl {display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr); gap:14px; margin-bottom:0}
+  dd {margin:0}
+  pre {padding:14px; border-radius:10px; background:var(--bg); white-space:pre-wrap; user-select:all}
+  footer {padding:20px 0 36px; border-top:1px solid var(--line)}
+  @media(max-width:760px){
+    .example,.grid,dl {grid-template-columns:1fr}
+    .choices button {padding:7px 12px; font-size:15px}
+    .example {gap:24px}
+    nav {gap:8px; font-size:14px}
+    section {margin:32px 0}
+    dd {margin-top:-10px}
+    .stream {min-height:88px}
+  }
+  @media print {
+    :root {color-scheme:light; --bg:white; --panel:white; --line:#ccc; --text:black; --muted:#222; --mint:#105130}
+    nav,button,.choices,.demo {display:none}
+    .example[hidden] {display:grid}
+    .example,.panel {break-inside:avoid}
+    blockquote,.chat,li::before {background:white}
+    details > * {display:block}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><b>A</b>Aster AI</div>
+  <nav aria-label="Guide ke hisse">
+    <a href="#sawal">Sawal</a><a href="#model">Model</a><a href="#sources">Sources</a><a href="#code">Code aur app</a>
+  </nav>
+</header>
+<main>
+<section id="sawal">
+  <div class="label">Roman Urdu guide · Qwen mode</div>
+  <h1>Sawal se jawab tak</h1>
+  <p class="intro">Tum sawal bhejte ho. <strong>Django</strong> tay karta hai ke search ki zaroorat hai ya nahi. <strong>Qwen</strong> jawab likh sakta hai, ya Aster kisi official source se tasdeeq shuda result seedha dikha sakta hai.</p>
+  <div class="choices" role="group" aria-label="Misal chuno" id="choices"></div>
+  <p class="demo">Koi misal chuno aur neeche uska raasta dekho. Yeh offline demo hai. Is file mein live search ya tumhari private chats nahi khulti.</p>
+
+  <div class="example" id="web" data-name="Web se jawab">
+    <article class="panel chat">
+      <h3>Web se jawab</h3>
+      <blockquote lang="en">What is a sundial? Answer in one sentence.</blockquote>
+      <div class="label">✦ Aster AI</div>
+      <p class="answer" lang="en">A sundial is a device that tells the time of day by the position of the Sun's shadow on a flat surface.</p>
+      <a href="https://en.wikipedia.org/?curid=72907">Wikipedia · Sundial ↗</a>
+      <p class="note">Ek jumle ki hidayat Qwen ko mili. Search ke liye sirf <code>sundial</code> ka lafz kaafi tha.</p>
+    </article>
+    <ol>
+      <li><strong>Browser sawal bhejta hai</strong><p>Send dabane par message aur ek alag request ID Django ko milti hai. Isi ID se ek hi request do baar save hone se bachti hai.</p></li>
+      <li><strong>Aster source dhoondta hai</strong><p>Screen par “Checking sources…” aata hai. Aster ko Wikipedia par sundial ka relevant hissa milta hai.</p></li>
+      <li><strong>Qwen ko kya milta hai?</strong><p>Asal sawal, jawab dene ki hidayaat, isi chat ki haal ki baat aur source ka text. In sab ko mila kar model ka input banta hai.</p></li>
+      <li><strong>Jawab screen par aata hai</strong><p>Browser jawab ke tukray jorta hai. Django final jawab aur source save karta hai. Link jawab ke neeche nazar aata hai.</p></li>
+    </ol>
+  </div>
+
+  <div class="example" id="latest" data-name="Latest version">
+    <article class="panel chat">
+      <h3>Latest version</h3>
+      <blockquote>PHP ka latest version kya hai?</blockquote>
+      <div class="label">✦ Aster AI · Jawab ka format</div>
+      <p class="answer">PHP ka latest stable version <strong>[version]</strong> hai. Yeh <strong>[release date]</strong> ko release hua.</p>
+      <a href="https://www.php.net/downloads.php">PHP.net · Downloads ↗</a>
+      <p class="note">Brackets ki jagah live app mein verified values aati hain. Is guide mein aaj ka version fix kar dene se jawab purana ho jata.</p>
+    </article>
+    <ol>
+      <li><strong>“Latest” pehchana gaya</strong><p>Yeh aisi maloomat hai jo waqt ke saath badalti hai. Aster PHP ke liye official release record check karta hai.</p></li>
+      <li><strong>Version aur date milte hain</strong><p>PHP.net ka result 5 minute tak dobara use ho sakta hai. Check fail ho to pichle 24 ghanton ka verified result waqt ke label ke saath dikh sakta hai.</p></li>
+      <li><strong>Seedha jawab milta hai</strong><p>Record mil jaye to Python uske fields se jawab banata hai. Qwen se version ka andaza nahi lagwaya jata.</p></li>
+      <li><strong>Result aik saath dikhta hai</strong><p>Browser ko poora jawab aur source link milte hain. Agar tasdeeq na ho sake to Aster batata hai ke check mukammal nahi hua.</p></li>
+    </ol>
+  </div>
+
+  <div class="example" id="translation" data-name="Translation">
+    <article class="panel chat">
+      <h3>Translation</h3>
+      <blockquote>Kal shaam chai pe milte hain. Isko English ma convert kro.</blockquote>
+      <div class="label">✦ Aster AI</div>
+      <p class="answer" lang="en">Let’s meet for tea tomorrow evening.</p>
+      <p class="note">Is kaam ke liye tumhara diya hua text kaafi hai. Isi liye jawab ke neeche web link nahi hai.</p>
+    </article>
+    <ol>
+      <li><strong>Hidayat pehchani gayi</strong><p>Aster ko jumla aur target language English milti hai.</p></li>
+      <li><strong>Web search skip hoti hai</strong><p>Translation ki request seedhi local model ke paas jaati hai.</p></li>
+      <li><strong>Model naya jumla likhta hai</strong><p>Qwen jumle ka matlab dekh kar English ke alfaaz chunta hai. Ek hi baat ke kai sahi tarjume ho sakte hain.</p></li>
+      <li><strong>Browser text jorta hai</strong><p>Neeche “Agla tukra” dabao aur dekho ke chhote messages mil kar kaise poora jawab banate hain.</p></li>
+    </ol>
+  </div>
+
+  <div class="example" id="miss" data-name="Source na mile">
+    <article class="panel chat">
+      <h3>Aam sawal, source nahi mila</h3>
+      <blockquote>Queue aur stack mein kya farq hai?</blockquote>
+      <div class="label">✦ Aster AI · Mumkin jawab</div>
+      <p class="answer">Queue mein pehle aane wala pehle nikalta hai, jaise ticket ki line. Stack mein aakhir mein rakhi cheez pehle nikalti hai, jaise plates ka dher.</p>
+      <p class="note">Is misal mein maan lo ke search khaali rahi. Jawab model ke seekhe hue ilm se aaya hai. Iski web par tasdeeq nahi hui.</p>
+    </article>
+    <ol>
+      <li><strong>Aster topic dhoondta hai</strong><p>Yeh ek concept ka sawal hai. Is ke liye aaj ka rate ya release date zaroori nahi hai.</p></li>
+      <li><strong>Doosri koshish ho sakti hai</strong><p>Agar sharaait poori hon to local Qwen search ke alfaaz ek baar badal sakta hai. Aster topic aur numbers check karke dobara search karta hai.</p></li>
+      <li><strong>Local data check hota hai</strong><p>Aster computer par save public documents aur references mein bhi relevant text dhoondta hai.</p></li>
+      <li><strong>Qwen phir bhi jawab de sakta hai</strong><p>Reference na ho to jawab ke saath link nahi lagta. Agar sawal aaj ki qeemat ka hota to Aster bina tasdeeq koi raqam nahi batata.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section id="model">
+  <div class="label">Model ke andar</div>
+  <h2>Qwen jumla kaise likhta hai?</h2>
+  <div class="grid">
+    <article class="panel">
+      <h3>1. Text se numbers</h3>
+      <p>Tokenizer text ko chhote hisson mein baantta hai. Har hissa ek <strong>token</strong> hai. Ek lafz ke bhi kai tokens ho sakte hain. Model har token ki ID ko numbers ki list mein badalta hai. Isay <strong>embedding</strong> kehte hain.</p>
+    </article>
+    <article class="panel">
+      <h3>2. Jumle ka matlab</h3>
+      <p>Qwen ek <strong>Transformer neural network</strong> hai. Iski layers mein <strong>self-attention</strong> pichle tokens ka aapas mein talluq dekhti hai. Misal ke taur par “kal” ka matlab samajhne mein “milte hain” aur “mile thay” farq daalte hain.</p>
+    </article>
+    <article class="panel">
+      <h3>3. Agla token</h3>
+      <p>Model har mumkin agle token ka imkaan nikalta hai. Ek token chuna jata hai aur agle qadam par woh bhi input ka hissa hota hai. Yeh silsila jawab khatam hone, limit aane ya Stop dabane tak chalta hai.</p>
+    </article>
+    <article class="panel">
+      <h3>4. Browser mein streaming</h3>
+      <p>Ollama se Django ko text milta hai. Django usay tukron mein browser ko bhejta hai. Har tukra ek token ke barabar hona zaroori nahi.</p>
+      <div class="stream" lang="en" aria-live="polite" aria-atomic="true"><span id="chunk">Let’s</span></div>
+      <div class="row"><button id="advance" type="button">Agla tukra →</button><small id="count">1 / 5</small></div>
+      <p class="note">Halkay sabz rang mein naya tukra hai. Is demo ke tukray sirf samjhane ke liye banaye gaye hain.</p>
+    </article>
+  </div>
+  <details open>
+    <summary>Humne kaunsa model khud train kiya?</summary>
+    <p><strong>Aster Scratch</strong> hamara chhota experimental Transformer hai. NumPy mein random weights se shuru karke pehle text ka agla UTF-8 byte predict karna, phir hidayat ke mutabiq jawab dena sikhaya gaya. Training mein galti naap kar weights update hote hain. Iski capacity kam hai aur yeh mushkil sawal par ruk sakta hai.</p>
+    <p><strong>Qwen3 4B Instruct 2507</strong> pehle se trained model hai. 4B ka matlab taqreeban 4 arab parameters hain. Project ka <code>Q4_K_M</code> version kam memory leta hai. <strong>Ollama</strong> is model ko tumhare PC par chalata hai. Web search Aster ka Python code karta hai.</p>
+    <p><strong>Apna mode kaise dekho?</strong> App ki sidebar mein model ka naam dekho. Windows par <code>runworkspace</code> ko portable Ollama aur Qwen ki installation mil jaye to woh aam tor par Qwen chunta hai. Warna default Scratch hai, jiske liye trained weights chahiye. Settings se model badal bhi sakta hai.</p>
+    <p><strong>Chat karna inference hai.</strong> Model seekhe hue weights istemal karta hai. Naya sawal, saved chat ya web result khud se weights update nahi karta.</p>
+  </details>
+</section>
+
+<section id="sources">
+  <div class="label">Web, database aur history</div>
+  <h2>Aster ko kya yaad rehta hai?</h2>
+  <div class="grid">
+    <article class="panel">
+      <h3>RAG se reference milta hai</h3>
+      <p><strong>Retrieval-Augmented Generation</strong> mein Aster pehle relevant text dhoondta hai, phir us text ko sawal ke saath model ko deta hai. Is tarah Qwen ko jawab likhte waqt source milta hai.</p>
+      <p>Web par Aster topic ke hisaab se documentation, Wikimedia aur doosri services check kar sakta hai. Aam sawal par web se madad na mile to local index bhi check ho sakta hai.</p>
+      <p>Is index mein <strong>FTS5 / BM25</strong> milte hue alfaaz ko rank karta hai. <strong>sqlite-vec</strong> numbers ki shakal mein save text ke darmiyan similarity dekhta hai. Dono ki ranking mila kar passages chune jaate hain.</p>
+    </article>
+    <article class="panel">
+      <h3>Chat history se context milta hai</h3>
+      <p>“Iski example do” likhne par Aster isi chat ke zyada se zyada <strong>3 pichle mukammal sawal aur jawab</strong> dekh sakta hai. In sab ke liye mila kar 4,000 characters ki jagah hai. Model ki limit se aur kam text fit ho sakta hai.</p>
+      <p>New chat mein pichli chat ka context saath nahi jata. Purani chat sidebar se khol sakte ho. Chat ka record <code>db.sqlite3</code> mein rehta hai. Public documents ka search index alag hai.</p>
+      <p>Ek message mein 4,000 characters tak likh sakte ho. Scratch ki apni limit kaafi chhoti hai, isliye lamba sawal us mein fit na bhi ho.</p>
+    </article>
+  </div>
+  <details open>
+    <summary>“+ web” dikh raha hai. Kya jawab latest hai?</summary>
+    <p><strong>+ web</strong> ka matlab search ki sahulat on hai. <strong>Checking sources…</strong> ka matlab talaash chal rahi hai. Dono se jawab ki tasdeeq sabit nahi hoti. Link khol kar dekho ke source usi daaway ko support karta hai aur uski date kya hai.</p>
+    <p>Aaj ka rate poochne par Aster purana vector index skip karta hai. Taza khabar mein bhi aaj ka exact rate na ho sakta hai. Internet band ho, source jawab na de ya data adhoora ho to latest result ki guarantee nahi hai.</p>
+    <p><strong>Privacy</strong> ke liye passwords, OTP aur API keys chat mein mat likho. Model local ho tab bhi public search ke alfaaz bahar ki search services ko ja sakte hain.</p>
+  </details>
+</section>
+
+<section id="code">
+  <div class="label">Khud check karo</div>
+  <h2>Asal app mein flow kaise dekho?</h2>
+  <article class="panel">
+    <h3>1. App chalao</h3>
+    <p>Agar setup pehle se hai to project folder mein PowerShell khol kar yeh command chalao. Pehli dafa installation ke liye <a href="README.md">README</a> dekho.</p>
+    <pre><code>.\.venv\Scripts\python.exe manage.py runworkspace</code></pre>
+    <p>Server chal jaye to <a href="http://127.0.0.1:8000/translate/" target="_blank" rel="noopener">Aster AI kholo ↗</a> aur New chat shuru karo.</p>
+    <div class="note">
+      <h3>2. Browser mein request dekho</h3>
+      <p>Chrome mein <strong>F12 → Network → Fetch/XHR</strong> kholo. Ab sawal bhejo aur <code>reply/</code> wali request chuno. <strong>Payload</strong> mein apna message dekho. Jawab poora hone par <strong>Response</strong> mein events parho.</p>
+      <div class="trace" aria-label="Qwen web reply ke events"><code>started</code> → <code>checking_sources</code> → <code>delta</code> → <code>finished</code></div>
+      <p><strong>started</strong> par chat mein naya sawal darj hua. Search ho to <strong>checking_sources</strong> aata hai. Har <strong>delta</strong> se naya text jurta hai. <strong>finished</strong> mein final record milta hai. Seedhe jawab mein delta skip ho sakta hai.</p>
+      <p>Python server se search services ko jaane wali requests browser ke Network tab mein nahi dikhtin.</p>
+    </div>
+  </article>
+  <details>
+    <summary>3. Code mein har qadam kahan hai?</summary>
+    <p>Guide project ke root folder mein rakho taake neeche diye gaye file links khul sakein. Function ka naam Ctrl+F se dhoondo.</p>
+    <dl>
+      <dt><a href="static/js/translation.js">static/js/translation.js</a></dt>
+      <dd><code>sendReply</code> aur <code>readReply</code> message bhejte aur jawab parhte hain. <code>showTurn</code> aur <code>formatReply</code> screen par text dikhate hain.</dd>
+      <dt><a href="apps/translation/workspace.py">apps/translation/workspace.py</a></dt>
+      <dd><code>reserve_turn</code> sawal darj karta hai. <code>chat_request</code> history leta hai. <code>stream_turn</code> jawab bhejta hai aur <code>store_reply</code> save karta hai.</dd>
+      <dt><a href="ml/translation/conversation.py">ml/translation/conversation.py</a></dt>
+      <dd><code>prepare_ollama</code> tay karta hai ke seedha jawab milega ya model ko input diya jayega.</dd>
+      <dt><a href="ml/translation/live_sources.py">live_sources.py</a> · <a href="ml/translation/freshness.py">freshness.py</a></dt>
+      <dd><code>live_answer</code> web results dekhta hai. <code>current_answer</code> taza maloomat aur software versions check karta hai.</dd>
+      <dt><a href="ml/translation/rag.py">rag.py</a> · <a href="ml/translation/RAG.md">RAG.md</a></dt>
+      <dd><code>local_answer</code> local index use karta hai. Saath wali file mein index banane ke steps hain.</dd>
+      <dt><a href="ml/translation/prompt.py">prompt.py</a> · <a href="ml/translation/runtime.py">runtime.py</a></dt>
+      <dd><code>messages</code> model ka input banata hai. <code>OllamaRuntime.stream_reply</code> local Ollama ki <code>/api/chat</code> se jawab leta hai.</dd>
+      <dt><a href="ml/translation/train_scratch.py">train_scratch.py</a> · <a href="ml/translation/scratch_model.py">scratch_model.py</a></dt>
+      <dd>Apne Scratch model ki training aur trained model se jawab nikalne ka code yahan hai.</dd>
+    </dl>
+  </details>
+</section>
+<footer class="row"><span>Aster AI · Roman Urdu guide</span><a href="#sawal">Upar jao ↑</a></footer>
+</main>
+<script>
+  const choices = document.getElementById("choices");
+  const examples = Array.from(document.querySelectorAll(".example"));
+  function selectExample(selected) {
+    examples.forEach((example, index) => {
+      example.hidden = example !== selected;
+      choices.children[index].setAttribute("aria-pressed", String(!example.hidden));
+    });
+  }
+  for (const example of examples) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = example.dataset.name;
+    button.setAttribute("aria-controls", example.id);
+    button.addEventListener("click", () => selectExample(example));
+    choices.append(button);
+  }
+  selectExample(examples[0]);
+
+  const pieces = ["Let’s", " meet", " for tea", " tomorrow", " evening."];
+  const advance = document.getElementById("advance");
+  const chunk = document.getElementById("chunk");
+  const previous = document.createTextNode("");
+  chunk.before(previous);
+  let position = 0;
+  advance.addEventListener("click", () => {
+    position = (position + 1) % pieces.length;
+    previous.data = pieces.slice(0, position).join("");
+    chunk.textContent = pieces[position];
+    document.getElementById("count").textContent = (position + 1) + " / " + pieces.length;
+    advance.textContent = position === pieces.length - 1 ? "Dobara dekho ↺" : "Agla tukra →";
+  });
+</script>
+</body>
+</html>
