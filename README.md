@@ -1,5 +1,7 @@
 # Aster AI
 
+[Roman Urdu guide](Aster-AI-Guide.html) · Download or double-click the HTML file to explore how a question becomes an answer in Aster AI.
+
 Aster AI is a Django chat workspace for questions, writing, translation and
 project-based conversations. On Windows, `runworkspace` automatically uses
 **Qwen3 4B Instruct** when the portable Ollama installation and its model
